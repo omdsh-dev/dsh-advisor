@@ -15,7 +15,7 @@
  *   get/set against the live `AdvisorSettingsBridge` source);
  * - the **provider/model directory** and the settings namespaces ride the
  *   client Remote assembly (`ctx.remote.llm.listConfigurableProviders` /
- *   `ctx.remote.settings.describe` / `ctx.remote.session.modelCatalog` — the
+ *   `ctx.remote.settings.describe` / `ctx.remote.models.catalog` — the
  *   alpha.2 replacement for the removed `connection.api` surface; the
  *   `llm-deepseek` namespaces ARE in the exposed describe set).
  *
@@ -44,7 +44,7 @@
 import type { ClientConnectionRpc } from '@deepseek-ai/dsh-client-connection/client'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsDescribeValue, SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -70,7 +70,7 @@ export type SettingsSchemaOperations = Pick<
  * The wire face the card store uses (KD-G3, alpha.2): the provider/model
  * directory and the settings describe surface ride the client Remote
  * assembly (`ctx.remote` — `llm.listConfigurableProviders`,
- * `settings.describe`, `session.modelCatalog`); the advisor config itself
+ * `settings.describe`, `models.catalog`); the advisor config itself
  * stays on the gateway RPC channel (`rpc.call('/api', …)`) because the
  * `advisor` namespace is not exposed on the settings describe wire. Narrow
  * pick of the assembled `ClientRemote` so the store and its tests never
@@ -79,7 +79,7 @@ export type SettingsSchemaOperations = Pick<
 export interface AdvisorStoreRemote {
   llm: { listConfigurableProviders(): Promise<RemoteResult<LlmConfigurableProvider[]>> }
   settings: { describe(): Promise<RemoteResult<SettingsDescribeValue>> }
-  session: { modelCatalog(): Promise<RemoteResult<ModelCatalog>> }
+  models: { catalog(): Promise<RemoteResult<ModelCatalog>> }
 }
 
 /**
@@ -658,7 +658,7 @@ export class AdvisorSettingsStore {
 
   /**
    * Resolve the model options for one provider (KD-S2): profile-declared
-   * `models` win; otherwise the `session.modelCatalog` group for that
+   * `models` win; otherwise the `models.catalog` group for that
    * provider; neither → empty options + a reason. The host-scoped catalog is
    * fetched at most once (concurrent first resolutions share one in-flight
    * fetch) and cached only on success. No-op for unconfigured providers.
@@ -694,7 +694,7 @@ export class AdvisorSettingsStore {
       for (;;) {
         if (this.catalog === undefined) {
           // One shared in-flight fetch: concurrent first resolutions for
-          // different providers must not double-call session.modelCatalog.
+          // different providers must not double-call models.catalog.
           if (this.catalogPromise === undefined) {
             const fetch = this.fetchCatalog()
             const tracked = fetch.finally(() => {
@@ -736,7 +736,7 @@ export class AdvisorSettingsStore {
   private async fetchCatalog(): Promise<void> {
     const generation = this.catalogGeneration
     try {
-      const response = await this.remote.session.modelCatalog()
+      const response = await this.remote.models.catalog()
       if (generation !== this.catalogGeneration) return
       this.catalog = response.ok ? response.value.groups : undefined
     } catch {

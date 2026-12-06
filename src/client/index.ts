@@ -38,12 +38,11 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the client Remote assembly's Context merge (ctx.remote)
 // and the generated namespace surface (remote.llm / remote.settings /
-// remote.session — the alpha.2 replacement for the removed `connection.api`
+// remote.models — the alpha.2 replacement for the removed `connection.api`
 // wire face the store previously read the provider directory from).
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-llm/remote'
 import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
-import type {} from '@deepseek-ai/dsh-api-session-controller/remote'
 // Type-only: pulls the forwarded-Host-event selection (the legal key set of
 // `ctx.remote.$on` — API_REMOTE_FORWARDED_EVENTS in @deepseek-ai/dsh-api-remotes):
 // `settings/document-updated` + `llm/adapters-updated` below.
@@ -108,14 +107,14 @@ export { refreshIfLoaded } from './advisor-store.ts'
  *
  * rc.1 dotted-namespace contract: each client Remote namespace is a
  * child-fiber service named `remote.<ns>` (upstream `remoteServiceKey`), and
- * the traceable proxy forwards `ctx.remote.llm` / `.settings` / `.session`
+ * the traceable proxy forwards `ctx.remote.llm` / `.settings` / `.models`
  * to those context properties — consumers MUST declare the dotted names
  * here or the fiber walk throws `cannot get property "remote.llm" without
  * inject`. `remote` stays for the `$on` invalidation face; `connection` for
  * the `connection.rpc` gateway channel. Reference shape:
  * ../deepseek-harness/packages/client/ui-settings-models/src/client/index.ts.
  */
-export const inject = ['slots', 'locale', 'connection', 'settingsSchema', 'remote', 'remote.llm', 'remote.settings', 'remote.session']
+export const inject = ['slots', 'locale', 'connection', 'settingsSchema', 'remote', 'remote.llm', 'remote.settings', 'remote.models']
 
 /**
  * Register the Advisor card once the `plugins.bundle.config` declaration is on
@@ -131,7 +130,7 @@ export function apply(ctx: ClientContext): void {
   // RPC channel (the host gateway `/api/advisor/get` + `/api/advisor/set`);
   // the provider/model directory rides the client Remote assembly (`remote`
   // — injected above; KD-G3; the dotted `remote.llm` / `remote.settings` /
-  // `remote.session` namespaces are declared in `inject` per the rc.1
+  // `remote.models` namespaces are declared in `inject` per the rc.1
   // dotted-namespace contract).
   const controller = new AdvisorSettingsStore(ctx.remote, connection.rpc, ctx.settingsSchema)
 
@@ -165,7 +164,7 @@ export function apply(ctx: ClientContext): void {
   // `remote` is injected above (the client Remote assembly is the store's
   // provider-directory wire, so it is a hard registration dependency; its
   // dotted namespace services `remote.llm` / `remote.settings` /
-  // `remote.session` are declared in `inject` — rc.1 dotted-namespace
+  // `remote.models` are declared in `inject` — rc.1 dotted-namespace
   // contract). A burst of invalidations coalesces into a single refetch via
   // the microtask debounce — events in separate ticks each trigger a load,
   // and `refreshIfLoaded` keeps an unopened card idle.
