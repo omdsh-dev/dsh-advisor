@@ -2,7 +2,7 @@
  * Advisor settings store (plan dsh-advisor-settings-gateway-n5, task 2) —
  * store unit tests over a scripted wire face (fake client Remote assembly —
  * `llm.listConfigurableProviders` / `settings.describe` /
- * `session.modelCatalog` — for the provider directory + a fake connection RPC
+ * `models.catalog` — for the provider directory + a fake connection RPC
  * caller for the `advisor` gateway channel).
  *
  * Contract under test (brief Step 1 + 4):
@@ -10,7 +10,7 @@
  *    profile path resolves) enters the option list; an unconfigured one
  *    (missing profile or missing namespace) does not.
  * ② model options: profile-declared `models` win; else the
- *    `session.modelCatalog` group for that provider; neither → empty options
+ *    `models.catalog` group for that provider; neither → empty options
  *    + a reason.
  * ③ Apply gate (KD-S4): a missing provider/model blocks the apply with the
  *    gate failure — the gate is UNCONDITIONAL now (no config-level `enabled`
@@ -46,7 +46,7 @@ import type {
 } from '@deepseek-ai/dsh-client-connection/client'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fakeSchema } from './support/schema-ops'
@@ -66,7 +66,7 @@ function fail<T>(message: string): RemoteResult<T> {
   return { ok: false, error: new RemoteError('gateway/internal', message, {}) }
 }
 
-/** One `session.modelCatalog` success (the store only reads `groups`). */
+/** One `models.catalog` success (the store only reads `groups`). */
 function catalogOk(groups: ModelCatalog['groups']): RemoteResult<ModelCatalog> {
   return ok({ default: { provider: '', model: '' }, routableProviders: [], groups, failures: [] })
 }
@@ -233,7 +233,7 @@ function scriptedApi(options: {
     remote: {
       llm: { listConfigurableProviders },
       settings: { describe },
-      session: { modelCatalog },
+      models: { catalog: modelCatalog },
     },
     rpc: { call } as unknown as ClientConnectionRpc,
     call, get, set, describe, listConfigurableProviders, modelCatalog, modelReasoning,

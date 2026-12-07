@@ -57,10 +57,10 @@
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
 import {
   deriveEventMessage,
-  foldSurface,
   isSurfaceEvent,
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
 import { isAdvisorMessage } from './kinds.js'
 
 // ---------------------------------------------------------------------------

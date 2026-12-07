@@ -50,7 +50,7 @@
  * @module dsh-advisor
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -229,7 +229,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
   // `/advisor model set` validation lookups (spec §5.3), and the capability
   // query.
   const appRootLlm = (): typeof ctx.llm =>
-    ((ctx as unknown as { root?: { get?: (k: string) => unknown } }).root?.get?.('llm') as typeof ctx.llm) ?? ctx.llm
+    (ctx[Context.root].get('llm') as typeof ctx.llm | undefined) ?? ctx.llm
   let sessionControl: AdvisorSessionGatewayFace | undefined
   let suggestionControl: AdvisorSuggestionFace | undefined
   let adviceControl: AdvisorAdviceFace | undefined

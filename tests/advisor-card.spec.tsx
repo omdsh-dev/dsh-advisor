@@ -46,7 +46,7 @@ import type {
 } from '@deepseek-ai/dsh-client-connection/client'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm/types'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { fakeSchema } from './support/schema-ops'
@@ -87,10 +87,11 @@ const t: AdvisorCardProps['t'] = (key, params) => {
  * Full card props the renderer would bind: the registrant's business inject
  * face (controller + useSnapshot), the framework-synthesized `t` seat, and the
  * owner's `view` — ui-plugin-manager renders `plugins.bundle.config` with
- * `view: 'page'` only. The global standard seat (`useWorkspaces` — merged
- * into GlobalStandardProps by ui-conversation, whose SlotMap types this
- * program pulls for the B2 session-header registration) is a never-called
- * stub: the card never reads it.
+ * `view: 'page'` only. The global standard seats (`useWorkspaces` plus the
+ * renderer's portal/viewport hooks, merged into GlobalStandardProps by
+ * ui-conversation, whose SlotMap types this program pulls for the B2
+ * session-header registration) are never-called stubs: the card never reads
+ * them.
  */
 function cardProps(controller: AdvisorSettingsStore, useSnapshot: SnapshotSelectorHook<AdvisorSettingsState>): AdvisorCardProps {
   return {
@@ -99,6 +100,8 @@ function cardProps(controller: AdvisorSettingsStore, useSnapshot: SnapshotSelect
     t,
     view: 'page',
     useWorkspaces: (() => undefined) as never,
+    useDocumentPortal: (() => (() => null)) as never,
+    useDocumentViewport: (() => ({ width: 0, height: 0 })) as never,
   }
 }
 
@@ -228,7 +231,7 @@ function scriptedApi(options: {
     remote: {
       llm: { listConfigurableProviders },
       settings: { describe },
-      session: { modelCatalog },
+      models: { catalog: modelCatalog },
     },
     rpc: { call } as unknown as ClientConnectionRpc,
     call, get, set, describe, listConfigurableProviders, modelCatalog, modelReasoning,
@@ -274,7 +277,7 @@ function fakeRuntime(scripted: Scripted) {
   const services: Record<string, unknown> = {
     'remote.llm': { listConfigurableProviders: scripted.listConfigurableProviders },
     'remote.settings': { describe: scripted.describe },
-    'remote.session': { modelCatalog: scripted.modelCatalog },
+    'remote.models': { catalog: scripted.modelCatalog },
   }
   const remote = {
     $on: (event: string, handler: () => void): (() => void) => {
@@ -283,7 +286,7 @@ function fakeRuntime(scripted: Scripted) {
     },
     get llm() { return services['remote.llm'] },
     get settings() { return services['remote.settings'] },
-    get session() { return services['remote.session'] },
+    get models() { return services['remote.models'] },
   }
   const slots = {
     register: (options: Record<string, unknown>, component: unknown): (() => void) => {
@@ -341,7 +344,7 @@ describe('AdvisorCard registration (plugins.bundle.config)', () => {
     // `cannot get property "remote.llm" without inject` at card load.
     expect(inject).toEqual([
       'slots', 'locale', 'connection', 'settingsSchema', 'remote',
-      'remote.llm', 'remote.settings', 'remote.session',
+      'remote.llm', 'remote.settings', 'remote.models',
     ])
   })
 
