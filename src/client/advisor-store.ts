@@ -482,7 +482,7 @@ export class AdvisorSettingsStore {
   private seed: AdvisorDraft = defaultDraft()
 
   /**
-   * @param remote - the client Remote assembly face (llm/settings/session
+   * @param remote - the client Remote assembly face (llm/settings/models
    *   namespaces) for the provider/model directory (the advisor namespace is
    *   NOT on that wire).
    * @param rpc - the connection's generic RPC caller for the host gateway
