@@ -15,7 +15,12 @@ allowBuilds:
 # declares ^3.0.1, which resolves the fixed 3.1.9 line.
 # Re-judged at 0.2.3-alpha.4: dsh-agent, dsh-agent-preset-registry and dsh-llm all
 # pin zod 4.6.6 exactly, and the graph resolves fast-uri 3.1.9, so both
-# deletions still stand and `overrides` stays absent.
+# deletions still stand; `overrides` carries only the ws floor below.
+
+# GHSA-37g9-w4hg-h9qr / CVE-2026-140009: @deepseek-ai/dsh-api-gateway resolves
+# ws 8.22.0, below the patched 8.23.0; force the patched release.
+overrides:
+  ws: 8.23.0
 
 # Standing exemption for first-party @deepseek-ai packages so the
 # minimumReleaseAge policy never blocks our own fresh rc releases. pnpm 11
