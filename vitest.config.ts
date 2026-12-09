@@ -27,6 +27,9 @@ export default defineConfig({
     // .tsx: client component specs run under jsdom via the per-file
     // `// @vitest-environment jsdom` pragma (dsh-private convention).
     include: ['tests/**/*.{test,spec}.{ts,tsx}'],
+    // Hermetic home: suites that boot the real wiring must not write the
+    // delivery journal into the developer's own `$DSH_HOME` (see the file).
+    setupFiles: ['tests/support/journal-home.ts'],
     // The client-build suite re-runs the full build (esbuild bundle + tsc
     // declarations) per run — ~6s, over the 5s default; the margin protects
     // slower machines from spurious timeouts.
