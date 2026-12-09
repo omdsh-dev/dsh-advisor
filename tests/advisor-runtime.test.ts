@@ -331,7 +331,19 @@ describe('AdvisorRuntime — drain calls llm.stream once per delta with expected
   })
 
   it('exposes the configured default system prompt (KD-2 reviewer contract)', () => {
-    for (const token of ['nit', 'concern', 'blocker', '{"note"', '"severity"']) {
+    for (const token of [
+      'nit',
+      'concern',
+      'blocker',
+      '{"note"',
+      '"severity"',
+      // Evidence-first review rules: tool output is ground truth, the
+      // primary's prose is a claim to check (numbers/units, "done" without
+      // evidence, quote the disputed line).
+      '[tool result]',
+      'Recompute numbers and units',
+      'quote the disputed line',
+    ]) {
       expect(DEFAULT_ADVISOR_SYSTEM_PROMPT).toContain(token)
     }
   })
@@ -1662,5 +1674,112 @@ describe('AdvisorRuntime — configurable note bound (GitHub issue #155)', () =>
   it('extractProseFallbackNote honors a custom bound directly', () => {
     const long = 'Я'.repeat(900)
     expect(Array.from(extractProseFallbackNote(long, 128)!.note)).toHaveLength(128)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Token accounting (advice cost observability)
+// ---------------------------------------------------------------------------
+
+describe('AdvisorRuntime — token accounting', () => {
+  const usageChunk = (usage: {
+    inputTokens: number
+    outputTokens: number
+    totalTokens?: number
+    cacheReadTokens?: number
+    cacheWriteTokens?: number
+  }): StreamChunk => ({ type: 'usage', usage })
+
+  it('accumulates the reported usage of each completed call', async () => {
+    const llm = new FakeLlm([
+      {
+        chunks: [
+          { type: 'text-delta', index: 0, text: '{"note":"first"}' },
+          usageChunk({ inputTokens: 100, outputTokens: 20, totalTokens: 120 }),
+          { type: 'finish', reason: { kind: 'stop' } },
+        ],
+      },
+      {
+        chunks: [
+          { type: 'text-delta', index: 0, text: '{"note":"second"}' },
+          usageChunk({ inputTokens: 50, outputTokens: 10, cacheReadTokens: 30, cacheWriteTokens: 4, totalTokens: 94 }),
+          { type: 'finish', reason: { kind: 'stop' } },
+        ],
+      },
+    ])
+    const { runtime } = makeRuntime(llm)
+
+    runtime.enqueue(delta('update one'))
+    runtime.enqueue(delta('update two'))
+    await runtime.waitForDrain()
+
+    expect(runtime.usageTotals()).toEqual({
+      calls: 2,
+      inputTokens: 150,
+      outputTokens: 30,
+      cacheReadTokens: 30,
+      cacheWriteTokens: 4,
+      totalTokens: 214,
+      totalReported: 2,
+      callsWithoutUsage: 0,
+    })
+    expect(runtime.lastUsage()).toMatchObject({ inputTokens: 50, outputTokens: 10 })
+  })
+
+  it('keeps the total unknown when the provider omits it instead of deriving it', async () => {
+    const llm = new FakeLlm([
+      {
+        chunks: [
+          { type: 'text-delta', index: 0, text: '{"note":"x"}' },
+          usageChunk({ inputTokens: 10, outputTokens: 5, cacheReadTokens: 2 }),
+          { type: 'finish', reason: { kind: 'stop' } },
+        ],
+      },
+    ])
+    const { runtime } = makeRuntime(llm)
+
+    runtime.enqueue(delta('update'))
+    await runtime.waitForDrain()
+
+    const totals = runtime.usageTotals()
+    // Cache tokens are disjoint from input for some providers and folded into
+    // it for others, so input + output + cache is NOT a trustworthy total.
+    expect(totals.totalTokens).toBe(0)
+    expect(totals.totalReported).toBe(0)
+    expect(totals.calls).toBe(1)
+  })
+
+  it('counts a call without a usage chunk as unreported, never as a zero', async () => {
+    const llm = new FakeLlm([{ chunks: textReply('{"note":"no usage"}') }])
+    const { runtime } = makeRuntime(llm)
+
+    runtime.enqueue(delta('update'))
+    await runtime.waitForDrain()
+
+    expect(runtime.usageTotals()).toEqual({
+      calls: 1,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      totalTokens: 0,
+      totalReported: 0,
+      callsWithoutUsage: 1,
+    })
+    expect(runtime.lastUsage()).toBeUndefined()
+  })
+
+  it('reports zero calls before the first review', () => {
+    const { runtime } = makeRuntime(new FakeLlm([]))
+    expect(runtime.usageTotals()).toEqual({
+      calls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      totalTokens: 0,
+      totalReported: 0,
+      callsWithoutUsage: 0,
+    })
   })
 })

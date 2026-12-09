@@ -38,7 +38,7 @@
 
 import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { AdvisorRuntimeStatus } from './advisor-runtime.js'
+import type { AdvisorRuntimeStatus, AdvisorUsageTotals } from './advisor-runtime.js'
 
 // ---------------------------------------------------------------------------
 // Command parse
@@ -395,6 +395,12 @@ export interface AdvisorSessionStatus {
   readonly runtimeStatus: AdvisorRuntimeStatus
   /** Deltas waiting to be drained (bounded backlog, spec §6). */
   readonly pendingCount: number
+  /**
+   * Token accounting of the live runtime — absent when the session has no
+   * runtime. Rendered as ONE `Tokens:` line only after the first completed
+   * call, so the pre-call surface stays byte-identical.
+   */
+  readonly usage?: AdvisorUsageTotals
   /** Epoch-ms of the last accepted note; undefined before the first (T4). */
   readonly lastActivityAt?: number
   /**
@@ -471,6 +477,23 @@ export function advisorStatusText(status: AdvisorSessionStatus): string {
   const pending = status.pendingCount > 0 ? ` (${status.pendingCount} pending)` : ''
   lines.push(`Runtime: ${status.runtimeStatus}${pending}`)
   lines.push(`Last activity: ${status.lastActivityAt === undefined ? 'never' : new Date(status.lastActivityAt).toISOString()}`)
+  // Token accounting: ONE line, only after the first completed call — a
+  // runtime-less or not-yet-called session keeps the pre-usage surface
+  // byte-identical. Unreported calls are named so a zero is not mistaken for
+  // a measured zero.
+  const usage = status.usage
+  if (usage !== undefined && usage.calls > 0) {
+    // The total is a SUM OF REPORTED TOTALS only, with its denominator named:
+    // a derived total would present an unknown as a measurement (cache tokens
+    // are disjoint from input for some providers and folded in for others).
+    const total = usage.totalReported === 0
+      ? ''
+      : `, total ${usage.totalTokens} (${usage.totalReported} of ${usage.calls} calls)`
+    const unreported = usage.callsWithoutUsage > 0 ? ` (${usage.callsWithoutUsage} unreported)` : ''
+    lines.push(
+      `Tokens: in ${usage.inputTokens}, out ${usage.outputTokens}, cached ${usage.cacheReadTokens} read / ${usage.cacheWriteTokens} write${total}; calls ${usage.calls}${unreported}`,
+    )
+  }
   // KD-I3 (issue #102): drop visibility — ONE line, only when something was
   // actually dropped, so the zero-drop surface stays byte-identical ("minimal
   // and truthful"). Per class: count, the ISO timestamp of the last drop when
