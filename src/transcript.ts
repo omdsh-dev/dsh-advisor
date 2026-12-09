@@ -57,10 +57,10 @@
 import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
 import {
   deriveEventMessage,
-  foldSurface,
   isSurfaceEvent,
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { foldSurfaceNodes } from './fold-surface.js'
 import { isAdvisorMessage } from './kinds.js'
 
 // ---------------------------------------------------------------------------
@@ -363,8 +363,11 @@ export class DeltaRenderer {
 
   /** Rebuild the fold from a full log (post-reset replay, bounded to `length`). */
   private rebuild(events: readonly SessionEvent[], length: number): void {
-    const folded = foldSurface(events.slice(0, length))
-    for (const seq of folded.nodes) {
+    // The fold lives in `@deepseek-ai/dsh-session` on dsh 0.2.2-rc and in
+    // `@deepseek-ai/dsh-session-store` on 0.2.3-alpha.x; `foldSurfaceNodes`
+    // resolves whichever this runtime exports (see `./fold-surface.ts`).
+    const nodes = foldSurfaceNodes(events.slice(0, length))
+    for (const seq of nodes) {
       const message = deriveEventMessage(events[seq]!)
       if (message === null || isAdvisorMessage(message)) continue
       this.surface.push(seq)
