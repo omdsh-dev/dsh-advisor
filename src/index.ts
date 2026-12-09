@@ -555,7 +555,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       // smallest effort the resolved model declares.
       reasoningEffort: effectiveReasoningEffort(sessionId),
       llm: appRootLlm(),
-      onNote: (note: AdviceNote) => {
+      onNote: (note: AdviceNote, usage) => {
         // Accepted notes only — the runtime's emission guard (T5) already
         // filtered suppressed ones. T6 routes the accepted note to the primary
         // agent (inject/steer); delivery throws stay contained in the runtime
@@ -571,7 +571,6 @@ export function apply(ctx: Context, config: AdvisorConfig) {
         // is not a delivery and must not inflate the record.
         const deliveredId = channel === undefined ? undefined : delivery.getLastNote(sessionId)?.deliveryId
         if (channel !== undefined && deliveredId !== undefined) {
-          const usage = runtime!.lastUsage()
           journal.append({
             sessionId,
             severity: note.severity,

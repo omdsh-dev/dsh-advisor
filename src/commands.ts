@@ -487,7 +487,7 @@ export function advisorStatusText(status: AdvisorSessionStatus): string {
     // a derived total would present an unknown as a measurement (cache tokens
     // are disjoint from input for some providers and folded in for others).
     const total = usage.totalReported === 0
-      ? ''
+      ? `, total unknown (0 of ${usage.calls} calls)`
       : `, total ${usage.totalTokens} (${usage.totalReported} of ${usage.calls} calls)`
     const unreported = usage.callsWithoutUsage > 0 ? ` (${usage.callsWithoutUsage} unreported)` : ''
     lines.push(

@@ -87,7 +87,7 @@ With the advisor installed and its plugin row enabled (the row switch on the Plu
 /advisor            toggle the advisor for this session
 /advisor on         enable the advisor for this session
 /advisor off        disable the advisor for this session
-/advisor status     show state, model, the effective reasoning effort, runtime status, pending count, last activity, and drop counters when non-zero
+/advisor status     show state, model, the effective reasoning effort, runtime status, token usage, pending count, last activity, and drop counters when non-zero
 /advisor model      show the effective reviewer model and its source (session override or global default)
 /advisor model set <provider>/<model>[:<effort>]   pin a reviewer model (and optionally its reasoning effort) for this session only
 /advisor model reset    drop the session pin — model and reasoning effort — and re-inherit the global defaults
@@ -133,7 +133,7 @@ The MVP deliberately drops full omp parity. Accepted gaps (tracked in the harnes
 - **Single advisor per session** — no parallel advisor roster or WATCHDOG-style file discovery (next iteration).
 - **No advisor tools** — the reviewer is an independent model call only; it cannot verify claims itself (next-next iteration).
 - **No in-session advisor panel** — advice surfaces only as tagged injected messages; the web Advisor card is a config surface, not a session view (next-next iteration).
-- **No transcript persistence or cost stats** — no resumable advisor history or cost observability (next-next iteration).
+- **No resumable advisor transcript** — no replayable advisor history (next-next iteration); completed-call token totals are live in `/advisor status`, and delivered-note metadata is journaled under `$DSH_HOME/state/advisor/journal/` without note text.
 - **No secret obfuscation of delta content** — secrets present in the transcript can reach the advisor model; mitigate by configuring a trusted reviewer model.
 - **No quarantine of unsafe advisor output** — a misbehaving note can carry directive text; the JSON frame + validation + advisory-only framing are the only mitigation, and the note is delivered as-is (roadmap).
 - **No `syncBacklog` catch-up wait** — a far-behind advisor does not wait for the primary loop; its backlog is bounded and dropped, so notes may arrive after the next primary turn started (roadmap: context-maintenance batch).

@@ -104,6 +104,16 @@ Last activity: 2026-11-05T09:12:41.000Z
 
 会话钉住 effort 后 `Model:` 行标注 `(session override)`，`Effort:` 行随之反映该模型下的解析结果。
 
+### `/advisor status` 的 `Tokens:` 行
+
+首次**已完成**的模型调用后增加一行 `Tokens:`，统计当前 runtime 的输入、输出、缓存读写 token 与调用次数。`total` 只累加 provider 报告的 `totalTokens`，并显示报告分母；没有报告 total 时明确显示 `total unknown (0 of N calls)`，绝不从输入输出与缓存推算。没有 `usage` chunk 的已完成调用计入 `(N unreported)`；超时、取消或流异常的未完成调用不计入。runtime 重建后计数清零。
+
+```text
+Tokens: in 150, out 30, cached 30 read / 4 write, total 214 (2 of 2 calls); calls 2
+```
+
+每次实际投递的 note 还会追加一条元数据 JSONL 到 `$DSH_HOME/state/advisor/journal/<base64url-session>.jsonl`（默认 `~/.dsh/state/advisor/journal/`）：包含时间、sessionId、severity、deliveryId、channel、provider/model 与该次调用 usage；**不写 note 正文或摘要**。写入失败只警告一次并停止 journal，不影响建议投递。
+
 ## 配置读取模型（composition）
 
 只有一个存储：schema 默认值在 `Config` schema 上，值在插件 entry 的 config 里（`src/settings.ts`）：

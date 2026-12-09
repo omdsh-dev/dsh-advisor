@@ -34,6 +34,9 @@
  * appended event delivered once against the growing live log).
  */
 
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId, LlmAdapter, LlmRuntime, MessageId, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -436,8 +439,48 @@ describe('integration — full advisor loop (spec §7)', () => {
     expect(delta).toContain('**user**: implement the feature')
     // Tool calls render as role-labelled text plus "- tool call: name(args)" lines.
     expect(delta).toContain('- tool call: run_tests({})')
-    expect(delta).toContain('**user**: [tool result] 3 passed')
+    expect(delta).toContain('**tool**: [tool result] 3 passed')
     expect(delta).toContain('**agent**: Done.')
+  })
+
+  it('journals the usage from the exact call that produced the delivered note', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'advisor-journal-integration-'))
+    vi.stubEnv('DSH_HOME', home)
+    try {
+      const { ctx, dispose } = await composeHarness(
+        { provider: 'stub', model: 'stub-model' },
+        [[
+          { type: 'text-delta', index: 0, text: '{"note":"first","severity":"nit"}' },
+          { type: 'usage', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } },
+          { type: 'finish', reason: { kind: 'stop' } },
+        ]],
+      )
+      const { agent, inject } = makeFakeAgent('s1')
+      ctx.emit('agent/created', { agent, source: 'startup' })
+      const { session, log } = makeSession('s1')
+      try {
+        feed(ctx, session, log, toolTurn(1, 'implement the feature', 'Done.'))
+        await vi.waitFor(() => expect(inject).toHaveBeenCalledTimes(1))
+
+        const path = join(home, 'state', 'advisor', 'journal', 'czE.jsonl')
+        const lines = readFileSync(path, 'utf8').trim().split('\n')
+        expect(lines).toHaveLength(1)
+        expect(JSON.parse(lines[0]!)).toMatchObject({
+          sessionId: 's1',
+          severity: 'nit',
+          channel: 'inject',
+          provider: 'stub',
+          model: 'stub-model',
+          usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 },
+        })
+        expect(JSON.parse(lines[0]!)).not.toHaveProperty('note')
+      } finally {
+        await dispose()
+      }
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(home, { recursive: true, force: true })
+    }
   })
 
   it('routes a nit to agent.inject, never steer', async () => {

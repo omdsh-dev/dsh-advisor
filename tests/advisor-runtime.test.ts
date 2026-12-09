@@ -40,7 +40,7 @@ import { Context } from '@deepseek-ai/cordis'
 // default, so `LlmRuntime` (named export of @deepseek-ai/dsh-llm) is imported
 // by name, not as the default.
 import { LlmRuntime, LlmAdapter, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions, LlmFailure, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmFailure, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { AdvisorRuntime, ADVISOR_NOTE_MAX_CHARS, extractAdviceNote, extractProseFallbackNote } from '../src/advisor-runtime'
 import type { AdvisorLlm, AdvisorRuntimeOptions, AdvisorRuntimeStatus, AdviceNote } from '../src/advisor-runtime'
@@ -242,19 +242,24 @@ const refusalFailure = (code: 'MODEL_UNSUPPORTED' | 'CLIENT_UPGRADE_REQUIRED'): 
 function makeRuntime(llm: AdvisorLlm, overrides: Partial<AdvisorRuntimeOptions> = {}): {
   runtime: AdvisorRuntime
   notes: AdviceNote[]
+  deliveredUsages: Array<TokenUsage | undefined>
 } {
   const notes: AdviceNote[] = []
+  const deliveredUsages: Array<TokenUsage | undefined> = []
   const runtime = new AdvisorRuntime({
     provider: 'test-provider',
     model: 'test-model',
     sessionId: 'sess-test' as SessionId,
     systemPrompt: TEST_SYSTEM_PROMPT,
     llm,
-    onNote: (note) => notes.push(note),
+    onNote: (note, usage) => {
+      notes.push(note)
+      deliveredUsages.push(usage)
+    },
     retryBackoffMs: 0,
     ...overrides,
   })
-  return { runtime, notes }
+  return { runtime, notes, deliveredUsages }
 }
 
 // ---------------------------------------------------------------------------
@@ -340,7 +345,7 @@ describe('AdvisorRuntime — drain calls llm.stream once per delta with expected
       // Evidence-first review rules: tool output is ground truth, the
       // primary's prose is a claim to check (numbers/units, "done" without
       // evidence, quote the disputed line).
-      '[tool result]',
+      '**tool:**',
       'Recompute numbers and units',
       'quote the disputed line',
     ]) {
@@ -1707,7 +1712,7 @@ describe('AdvisorRuntime — token accounting', () => {
         ],
       },
     ])
-    const { runtime } = makeRuntime(llm)
+    const { runtime, deliveredUsages } = makeRuntime(llm)
 
     runtime.enqueue(delta('update one'))
     runtime.enqueue(delta('update two'))
@@ -1723,7 +1728,10 @@ describe('AdvisorRuntime — token accounting', () => {
       totalReported: 2,
       callsWithoutUsage: 0,
     })
-    expect(runtime.lastUsage()).toMatchObject({ inputTokens: 50, outputTokens: 10 })
+    expect(deliveredUsages).toMatchObject([
+      { inputTokens: 100, outputTokens: 20 },
+      { inputTokens: 50, outputTokens: 10 },
+    ])
   })
 
   it('keeps the total unknown when the provider omits it instead of deriving it', async () => {
@@ -1751,11 +1759,12 @@ describe('AdvisorRuntime — token accounting', () => {
 
   it('counts a call without a usage chunk as unreported, never as a zero', async () => {
     const llm = new FakeLlm([{ chunks: textReply('{"note":"no usage"}') }])
-    const { runtime } = makeRuntime(llm)
+    const { runtime, deliveredUsages } = makeRuntime(llm)
 
     runtime.enqueue(delta('update'))
     await runtime.waitForDrain()
 
+    expect(deliveredUsages).toEqual([undefined])
     expect(runtime.usageTotals()).toEqual({
       calls: 1,
       inputTokens: 0,
@@ -1766,7 +1775,18 @@ describe('AdvisorRuntime — token accounting', () => {
       totalReported: 0,
       callsWithoutUsage: 1,
     })
-    expect(runtime.lastUsage()).toBeUndefined()
+  })
+
+  it('does not count timed-out attempts as completed calls', async () => {
+    const llm = new FakeLlm([{ hang: true }, { hang: true }])
+    const { runtime } = makeRuntime(llm, { callTimeoutMs: 20 })
+
+    runtime.enqueue(delta('hung update'))
+    await runtime.waitForDrain()
+
+    expect(llm.calls).toHaveLength(2)
+    expect(runtime.usageTotals().calls).toBe(0)
+    expect(runtime.usageTotals().callsWithoutUsage).toBe(0)
   })
 
   it('reports zero calls before the first review', () => {

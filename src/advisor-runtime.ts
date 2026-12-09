@@ -213,7 +213,7 @@ export interface AdvisorRuntimeOptions {
    * Invoked once per extracted note that passes the T5 emission guard
    * (accepted = delivered to T6; suppressed notes are dropped silently).
    */
-  readonly onNote: (note: AdviceNote) => void
+  readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined) => void
   readonly logger?: AdvisorRuntimeLogger
 }
 
@@ -510,7 +510,7 @@ export class AdvisorRuntime {
   private readonly maxQueued: number
   private readonly llm: AdvisorLlm
   private readonly guard: EmissionGuard
-  private readonly onNote: (note: AdviceNote) => void
+  private readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined) => void
   private readonly logger: AdvisorRuntimeLogger
   private readonly controller = new AbortController()
   /**
@@ -556,11 +556,7 @@ export class AdvisorRuntime {
   /** Warn-once latches, one per drop class per runtime (KD-I3). */
   private emptyReplyWarned = false
   private unparsedReplyWarned = false
-  /**
-   * Token accounting: one entry per completed call attempt plus the last
-   * reported usage (fed to the delivery journal). Mutable counters behind the
-   * read-only {@link usageTotals} outlet.
-   */
+  /** Mutable counters behind the read-only {@link usageTotals} outlet. */
   private readonly usage: {
     calls: number
     inputTokens: number
@@ -580,8 +576,6 @@ export class AdvisorRuntime {
     totalReported: 0,
     callsWithoutUsage: 0,
   }
-  /** Usage of the most recent completed call; undefined when unreported. */
-  private lastReportedUsage: TokenUsage | undefined
 
   constructor(options: AdvisorRuntimeOptions) {
     this.provider = options.provider
@@ -614,15 +608,6 @@ export class AdvisorRuntime {
   }
 
   /**
-   * Usage reported by the most recent completed call, undefined when the
-   * provider sent no `usage` chunk — the delivery journal records per-note
-   * cost from this.
-   */
-  lastUsage(): TokenUsage | undefined {
-    return this.lastReportedUsage
-  }
-
-  /**
    * Fold one completed call's reported usage into the totals. A missing chunk
    * counts as a call without usage, never as a zero-token call: the surface
    * must be able to say "not reported" instead of implying a measurement.
@@ -631,10 +616,8 @@ export class AdvisorRuntime {
     this.usage.calls++
     if (usage === undefined) {
       this.usage.callsWithoutUsage++
-      this.lastReportedUsage = undefined
       return
     }
-    this.lastReportedUsage = usage
     this.usage.inputTokens += usage.inputTokens
     this.usage.outputTokens += usage.outputTokens
     this.usage.cacheReadTokens += usage.cacheReadTokens ?? 0
@@ -926,11 +909,8 @@ export class AdvisorRuntime {
     } catch (error) {
       return { kind: 'failure', failure: normalizeFailure(error) }
     }
-    // Token accounting runs on every stream that reached its end, before the
-    // finish-reason classification: a provider that reports usage and then
-    // errors still billed the call. A watchdog/abort path never gets here
-    // (the per-chunk race throws instead), so a timed-out call is counted as
-    // a call without usage rather than as a measured zero.
+    // Only streams that reach their end are accounted. Timeout, dispose and
+    // thrown-stream paths return before this point and are not completed calls.
     this.recordUsage(usage)
     if (finish === undefined) {
       return { kind: 'failure', failure: { message: 'advisor stream ended without a finish chunk', code: 'UNKNOWN' } }
@@ -990,7 +970,7 @@ export class AdvisorRuntime {
         // onNote, so a throwing delivery seam cannot lose the activity
         // record) — surfaced by `/advisor status` as "last activity".
         this.lastActivityAt = Date.now()
-        this.onNote(note)
+        this.onNote(note, usage)
       } else {
         this.logger.debug('advisor: note suppressed by emission guard', {
           note: note.note,
