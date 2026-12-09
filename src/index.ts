@@ -67,6 +67,7 @@ import type { Delta } from './transcript.js'
 import { AdvisorRuntime } from './advisor-runtime.js'
 import type { AdviceNote } from './advisor-runtime.js'
 import { AdvisorDelivery, advisorAdviceFace } from './delivery.js'
+import { AdvisorJournal } from './journal.js'
 import { DEFAULT_ADVISOR_SYSTEM_PROMPT } from './prompts.js'
 import { advisorSuggestionFace, NextPromptManager } from './next-prompt.js'
 import {
@@ -440,6 +441,11 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     lookupAgent: (sessionId: string) => ctx.agents.get(sessionId as SessionId),
     logger: ctx.logger('advisor'),
   })
+  // Delivery journal: one metadata-only JSONL line per delivered note, so
+  // advice volume and token cost outlive the process. No note text, no note
+  // hash — the delivery id is the correlation key into the session transcript
+  // (see `src/journal.ts`). Best-effort by construction.
+  const journal = new AdvisorJournal({ logger: ctx.logger('advisor') })
 
   const runtimes = new Map<string, AdvisorRuntime>()
   // Next-prompt predictor (plan dsh-advisor-next-prompt-n12, T1): one per
@@ -560,6 +566,33 @@ export function apply(ctx: Context, config: AdvisorConfig) {
           severity: note.severity,
           channel,
         })
+        // Journal the delivery (metadata only) when it actually reached the
+        // agent. `channel` undefined = dropped by the router (no agent), which
+        // is not a delivery and must not inflate the record.
+        const deliveredId = channel === undefined ? undefined : delivery.getLastNote(sessionId)?.deliveryId
+        if (channel !== undefined && deliveredId !== undefined) {
+          const usage = runtime!.lastUsage()
+          journal.append({
+            sessionId,
+            severity: note.severity,
+            deliveryId: deliveredId,
+            channel,
+            provider: effective.provider!,
+            model: effective.model!,
+            ...(usage === undefined
+              ? {}
+              : {
+                  usage: {
+                    inputTokens: usage.inputTokens,
+                    outputTokens: usage.outputTokens,
+                    cacheReadTokens: usage.cacheReadTokens ?? 0,
+                    cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+                    // Reported only — an absent total is not reconstructed.
+                    ...(usage.totalTokens === undefined ? {} : { totalTokens: usage.totalTokens }),
+                  },
+                }),
+          })
+        }
       },
     })
     runtimes.set(sessionId, runtime)
@@ -864,6 +897,8 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       runtimeStatus: runtime?.status() ?? 'disabled',
       pendingCount: runtime?.pendingCount ?? 0,
+      // Token accounting: the live runtime's counters, absent without one.
+      ...(runtime === undefined ? {} : { usage: runtime.usageTotals() }),
       lastActivityAt: runtime?.lastActivity,
       // KD-I3 (issue #102): drop visibility — the live runtime's per-class
       // drop counters + last-drop timestamps (0 / undefined for a runtime-less

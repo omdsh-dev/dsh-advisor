@@ -66,6 +66,7 @@ import type {
   LlmReasoningEffortInfo,
   LlmResolvedModelInfo,
   StreamChunk,
+  TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
@@ -86,6 +87,30 @@ export type AdviceSeverity = 'nit' | 'concern' | 'blocker'
 export interface AdviceNote {
   readonly note: string
   readonly severity: AdviceSeverity
+}
+
+/**
+ * Accumulated token usage of one advisor runtime — the read-only status
+ * outlet (`/advisor status`). Counts every COMPLETED call attempt (retries
+ * included, matching what the provider bills), and the subset whose provider
+ * reported no `usage` chunk, so a zero is never mistaken for a measured zero.
+ */
+export interface AdvisorUsageTotals {
+  readonly calls: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  /**
+   * Sum of the totals the PROVIDER reported — never derived from the other
+   * fields. Cache tokens are disjoint from input in the deepseek adapter but
+   * may be folded into input by an OpenAI-semantic provider, so adding them
+   * here would turn an unknown into a plausible-looking wrong number.
+   */
+  readonly totalTokens: number
+  /** Completed calls whose provider reported a total (the denominator). */
+  readonly totalReported: number
+  readonly callsWithoutUsage: number
 }
 
 /**
@@ -531,6 +556,32 @@ export class AdvisorRuntime {
   /** Warn-once latches, one per drop class per runtime (KD-I3). */
   private emptyReplyWarned = false
   private unparsedReplyWarned = false
+  /**
+   * Token accounting: one entry per completed call attempt plus the last
+   * reported usage (fed to the delivery journal). Mutable counters behind the
+   * read-only {@link usageTotals} outlet.
+   */
+  private readonly usage: {
+    calls: number
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+    totalTokens: number
+    totalReported: number
+    callsWithoutUsage: number
+  } = {
+    calls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    totalTokens: 0,
+    totalReported: 0,
+    callsWithoutUsage: 0,
+  }
+  /** Usage of the most recent completed call; undefined when unreported. */
+  private lastReportedUsage: TokenUsage | undefined
 
   constructor(options: AdvisorRuntimeOptions) {
     this.provider = options.provider
@@ -555,6 +606,46 @@ export class AdvisorRuntime {
   /** Current per-session status (T7 `/advisor status` surface). */
   status(): AdvisorRuntimeStatus {
     return this.state
+  }
+
+  /** Accumulated token usage of this runtime (read-only status outlet). */
+  usageTotals(): AdvisorUsageTotals {
+    return { ...this.usage }
+  }
+
+  /**
+   * Usage reported by the most recent completed call, undefined when the
+   * provider sent no `usage` chunk — the delivery journal records per-note
+   * cost from this.
+   */
+  lastUsage(): TokenUsage | undefined {
+    return this.lastReportedUsage
+  }
+
+  /**
+   * Fold one completed call's reported usage into the totals. A missing chunk
+   * counts as a call without usage, never as a zero-token call: the surface
+   * must be able to say "not reported" instead of implying a measurement.
+   */
+  private recordUsage(usage: TokenUsage | undefined): void {
+    this.usage.calls++
+    if (usage === undefined) {
+      this.usage.callsWithoutUsage++
+      this.lastReportedUsage = undefined
+      return
+    }
+    this.lastReportedUsage = usage
+    this.usage.inputTokens += usage.inputTokens
+    this.usage.outputTokens += usage.outputTokens
+    this.usage.cacheReadTokens += usage.cacheReadTokens ?? 0
+    this.usage.cacheWriteTokens += usage.cacheWriteTokens ?? 0
+    // Only a reported total is summed: an absent one stays unknown (see the
+    // AdvisorUsageTotals.totalTokens contract). `calls` already counts this
+    // call, so `calls - totalReported` is the "total unknown" remainder.
+    if (usage.totalTokens !== undefined) {
+      this.usage.totalTokens += usage.totalTokens
+      this.usage.totalReported++
+    }
   }
 
   /** Number of deltas waiting to be drained (bounded by `maxQueued`). */
@@ -791,6 +882,7 @@ export class AdvisorRuntime {
   private async callModel(delta: Delta): Promise<CallResult> {
     let text = ''
     let finish: FinishReason | undefined
+    let usage: TokenUsage | undefined
     // Call-level deadline (dsh-timeout): fuses the runtime's dispose signal
     // with a whole-call timer. The fused signal is passed to the provider
     // (AbortSignal honored) AND raced per chunk below, so a hung stream cannot
@@ -828,11 +920,18 @@ export class AdvisorRuntime {
         if (next.done) break
         const chunk = next.value
         if (chunk.type === 'text-delta') text += chunk.text
+        else if (chunk.type === 'usage') usage = chunk.usage
         else if (chunk.type === 'finish') finish = chunk.reason
       }
     } catch (error) {
       return { kind: 'failure', failure: normalizeFailure(error) }
     }
+    // Token accounting runs on every stream that reached its end, before the
+    // finish-reason classification: a provider that reports usage and then
+    // errors still billed the call. A watchdog/abort path never gets here
+    // (the per-chunk race throws instead), so a timed-out call is counted as
+    // a call without usage rather than as a measured zero.
+    this.recordUsage(usage)
     if (finish === undefined) {
       return { kind: 'failure', failure: { message: 'advisor stream ended without a finish chunk', code: 'UNKNOWN' } }
     }

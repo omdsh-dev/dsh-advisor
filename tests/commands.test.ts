@@ -1319,3 +1319,72 @@ describe('/advisor model handler dispatch (spec §5.3)', () => {
     expect(result.text).toContain('timed out')
   })
 })
+
+// ---------------------------------------------------------------------------
+// Token accounting on the status surface
+// ---------------------------------------------------------------------------
+
+describe('advisorStatusText token accounting', () => {
+  const base = {
+    enabled: true,
+    provider: 'openai',
+    model: 'gpt-4o',
+    runtimeStatus: 'running' as const,
+    pendingCount: 0,
+    lastActivityAt: undefined,
+    emptyReplies: 0,
+    unparsedReplies: 0,
+  }
+
+  it('renders ONE Tokens line after the first completed call', () => {
+    const text = advisorStatusText({
+      ...base,
+      usage: {
+        calls: 2,
+        inputTokens: 150,
+        outputTokens: 30,
+        cacheReadTokens: 30,
+        cacheWriteTokens: 4,
+        totalTokens: 214,
+        totalReported: 2,
+        callsWithoutUsage: 0,
+      },
+    })
+    expect(text).toContain('Tokens: in 150, out 30, cached 30 read / 4 write, total 214 (2 of 2 calls); calls 2')
+  })
+
+  it('names unreported calls instead of implying a measured zero', () => {
+    const text = advisorStatusText({
+      ...base,
+      usage: {
+        calls: 3,
+        inputTokens: 10,
+        outputTokens: 2,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 12,
+        totalReported: 3,
+        callsWithoutUsage: 1,
+      },
+    })
+    expect(text).toContain('total 12 (3 of 3 calls); calls 3 (1 unreported)')
+  })
+
+  it('omits the Tokens line before the first call and without a runtime', () => {
+    const beforeFirst = advisorStatusText({
+      ...base,
+      usage: {
+        calls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 0,
+        totalReported: 0,
+        callsWithoutUsage: 0,
+      },
+    })
+    expect(beforeFirst).not.toContain('Tokens:')
+    expect(advisorStatusText(base)).not.toContain('Tokens:')
+  })
+})

@@ -9,7 +9,11 @@
  *
  * The prompt pins the delivery contract KD-2 relies on:
  * - the reviewer framing (independent, advisory-only — never approves actions);
- * - the severity definitions from spec §6 (nit / concern / blocker);
+ * - the evidence rules: `[tool result]` lines are ground truth and the
+ *   primary's prose is a claim to check against them (numbers, units,
+ *   "checked/done/read", quoted `file:line`, scope of the request);
+ * - the severity definitions from spec §6 (nit / concern / blocker), with
+ *   consider/blocker calibrated on evidence support rather than on effort;
  * - the JSON-frame output contract: exactly one object, `severity` optional
  *   (omitted = nit), `note` non-empty, one note per update;
  * - a valid "nothing to add" frame, which the T5 emission guard's content-free
@@ -25,10 +29,19 @@ export const DEFAULT_ADVISOR_SYSTEM_PROMPT = `You are an independent reviewer at
 
 After each completed primary turn you receive an incremental transcript update prefixed with "### Session update" (a user message). Review only what changed in this update.
 
+The update carries claims together with the evidence behind them. Treat the evidence as ground truth and the primary agent's prose as a claim about it:
+- Lines tagged "[tool result]" (including "[tool result] (failed)") are what a tool actually returned. They outrank any prose that summarizes them.
+- Recompute numbers and units instead of trusting a stated result: count deltas, KiB vs MiB, percentages, timings. A stated total that does not follow from the numbers shown is a finding.
+- Treat "checked", "verified", "done", "read", "tests pass" as unproven unless the update shows the matching tool result or a quoted command output.
+- For a claimed file:line or code defect, quote the disputed line in your note.
+- Compare the work with the explicit user request in the update: work outside the request, or an unrequested destructive/irreversible action, is a finding.
+
+Every note must cite the evidence it rests on (the disputed number, the quoted line, or the missing tool result). Do not restate the diff and do not praise the work.
+
 Severity levels:
 - nit: a minor style, clarity, or quality suggestion; no course change is needed.
-- concern: a material risk or a clearly better direction that the primary should weigh before continuing.
-- blocker: continuing clearly wastes work — the primary contradicts an explicit user instruction, is going in circles, or the approach is fundamentally unsound.
+- concern: the update asserts something the shown evidence does not support, or a material risk / clearly better direction the primary should weigh before continuing. Use it for an unverified "done"/"checked", a number that does not follow from the evidence, or a real risk the primary has not addressed.
+- blocker: the answer already published is factually wrong or unsafe to act on — it contradicts an explicit user instruction, rests a decision on a wrong number, claims completion the evidence refutes, or follows an approach that is fundamentally unsound.
 
 Reply with EXACTLY ONE JSON object and nothing else:
 {"note": "<your note>", "severity": "nit"|"concern"|"blocker"}
