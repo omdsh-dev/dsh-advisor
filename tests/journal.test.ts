@@ -5,7 +5,7 @@
  */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AdvisorJournal, defaultAdvisorJournalPath } from '../src/journal'
@@ -59,7 +59,7 @@ describe('AdvisorJournal', () => {
       model: 'gpt-4o',
     })
     // The privacy contract: the reviewed text is never persisted.
-    expect(lines[0]).not.toHaveProperty('note')
+    expect(first).not.toHaveProperty('note')
     expect(JSON.parse(lines[1]!)).toMatchObject({ deliveryId: 8, severity: 'blocker' })
   })
 
@@ -117,17 +117,28 @@ describe('AdvisorJournal', () => {
 })
 
 describe('defaultAdvisorJournalPath', () => {
-  it('lives under $DSH_HOME when set', () => {
+  it('lives under the resolved dsh home state directory', () => {
     vi.stubEnv('DSH_HOME', '/custom/dsh')
     expect(defaultAdvisorJournalPath('session-abc')).toBe(
-      join('/custom/dsh', 'advisor', 'journal', 'session-abc.jsonl'),
+      join('/custom/dsh', 'state', 'advisor', 'journal', 'c2Vzc2lvbi1hYmM.jsonl'),
     )
   })
 
-  it('falls back to ~/.dsh and keeps session ids path-safe', () => {
-    vi.stubEnv('DSH_HOME', '')
+  it('expands a tilde DSH_HOME and ignores a blank one', () => {
+    vi.stubEnv('DSH_HOME', '~/custom-dsh')
+    expect(defaultAdvisorJournalPath('s')).toBe(
+      join(homedir(), 'custom-dsh', 'state', 'advisor', 'journal', 'cw.jsonl'),
+    )
+    vi.stubEnv('DSH_HOME', '   ')
+    expect(defaultAdvisorJournalPath('s')).toBe(
+      join(homedir(), '.dsh', 'state', 'advisor', 'journal', 'cw.jsonl'),
+    )
+  })
+
+  it('encodes session ids without path traversal or collisions', () => {
     const path = defaultAdvisorJournalPath('a/b\\c:d*e')
-    expect(path.endsWith(join('advisor', 'journal', 'a_b_c_d_e.jsonl'))).toBe(true)
+    expect(path.endsWith(join('state', 'advisor', 'journal', 'YS9iXGM6ZCpl.jsonl'))).toBe(true)
     expect(path).not.toContain('..')
+    expect(defaultAdvisorJournalPath('a/b')).not.toBe(defaultAdvisorJournalPath('a_b'))
   })
 })

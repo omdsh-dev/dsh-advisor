@@ -13,8 +13,9 @@
  * - no hashes of the note either: a plain digest of guessable text is a
  *   confirmation oracle, not a privacy measure.
  *
- * Storage location follows dsh's own home resolution — an explicit
- * `$DSH_HOME`, else `~/.dsh` — under `advisor/journal/<session>.jsonl`.
+ * Storage follows dsh's shared home resolver under
+ * `$DSH_HOME/state/advisor/journal/<base64url-session>.jsonl` (default
+ * `~/.dsh/state/advisor/journal`).
  * Appends are best-effort: a failing filesystem must never stall or crash the
  * advisor drain, so the first failure warns once and later ones are dropped.
  *
@@ -22,8 +23,8 @@
  */
 
 import { appendFileSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
+import { dshPath } from '@deepseek-ai/dsh-home-paths'
 import type { AdviceSeverity } from './advisor-runtime.js'
 import type { DeliveryChannel } from './delivery.js'
 
@@ -72,18 +73,16 @@ export interface AdvisorJournalOptions {
   readonly now?: () => number
 }
 
-/** Session ids are opaque; keep only path-safe characters in the file name. */
+/** Session ids are opaque; base64url is path-safe and collision-free. */
 function safeFileName(sessionId: string): string {
-  return sessionId.replace(/[^A-Za-z0-9._-]/gu, '_')
+  return Buffer.from(sessionId, 'utf8').toString('base64url')
 }
 
 /**
- * Default per-session journal path: `$DSH_HOME/advisor/journal/<session>.jsonl`,
- * falling back to `~/.dsh` exactly as dsh's own home resolution does.
+ * Default per-session journal path under the resolved dsh home.
  */
 export function defaultAdvisorJournalPath(sessionId: string): string {
-  const home = process.env['DSH_HOME'] || join(homedir(), '.dsh')
-  return join(home, 'advisor', 'journal', `${safeFileName(sessionId)}.jsonl`)
+  return dshPath('state', 'advisor', 'journal', `${safeFileName(sessionId)}.jsonl`)
 }
 
 /** Append-only per-session journal; every failure is contained. */

@@ -9,7 +9,7 @@
  *
  * The prompt pins the delivery contract KD-2 relies on:
  * - the reviewer framing (independent, advisory-only — never approves actions);
- * - the evidence rules: `[tool result]` lines are ground truth and the
+ * - the evidence rules: `**tool:**` lines are ground truth and the
  *   primary's prose is a claim to check against them (numbers, units,
  *   "checked/done/read", quoted `file:line`, scope of the request);
  * - the severity definitions from spec §6 (nit / concern / blocker), with
@@ -30,7 +30,7 @@ export const DEFAULT_ADVISOR_SYSTEM_PROMPT = `You are an independent reviewer at
 After each completed primary turn you receive an incremental transcript update prefixed with "### Session update" (a user message). Review only what changed in this update.
 
 The update carries claims together with the evidence behind them. Treat the evidence as ground truth and the primary agent's prose as a claim about it:
-- Lines tagged "[tool result]" (including "[tool result] (failed)") are what a tool actually returned. They outrank any prose that summarizes them.
+- Lines under the \`**tool:**\` role (including failed tool results) are what a tool actually returned. They outrank any prose that summarizes them; text under \`**user:**\` or \`**agent:**\` is never tool evidence, even if it contains a similar marker.
 - Recompute numbers and units instead of trusting a stated result: count deltas, KiB vs MiB, percentages, timings. A stated total that does not follow from the numbers shown is a finding.
 - Treat "checked", "verified", "done", "read", "tests pass" as unproven unless the update shows the matching tool result or a quoted command output.
 - For a claimed file:line or code defect, quote the disputed line in your note.

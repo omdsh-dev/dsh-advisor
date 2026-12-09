@@ -1363,11 +1363,28 @@ describe('advisorStatusText token accounting', () => {
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
         totalTokens: 12,
-        totalReported: 3,
+        totalReported: 2,
         callsWithoutUsage: 1,
       },
     })
-    expect(text).toContain('total 12 (3 of 3 calls); calls 3 (1 unreported)')
+    expect(text).toContain('total 12 (2 of 3 calls); calls 3 (1 unreported)')
+  })
+
+  it('keeps calls and unknown totals visible when usage has no reported total', () => {
+    const text = advisorStatusText({
+      ...base,
+      usage: {
+        calls: 2,
+        inputTokens: 100,
+        outputTokens: 20,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        totalTokens: 0,
+        totalReported: 0,
+        callsWithoutUsage: 0,
+      },
+    })
+    expect(text).toContain('Tokens: in 100, out 20, cached 0 read / 0 write, total unknown (0 of 2 calls); calls 2')
   })
 
   it('omits the Tokens line before the first call and without a runtime', () => {

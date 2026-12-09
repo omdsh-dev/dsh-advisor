@@ -87,7 +87,7 @@ dsh --profile web --dump-config   # 显示带 advisor 配置行的 "# == dsh-adv
 /advisor            toggle the advisor for this session
 /advisor on         enable the advisor for this session
 /advisor off        disable the advisor for this session
-/advisor status     show state, model, the effective reasoning effort, runtime status, pending count, last activity, and drop counters when non-zero
+/advisor status     show state, model, the effective reasoning effort, runtime status, token usage, pending count, last activity, and drop counters when non-zero
 /advisor model      show the effective reviewer model and its source (session override or global default)
 /advisor model set <provider>/<model>[:<effort>]   pin a reviewer model (and optionally its reasoning effort) for this session only
 /advisor model reset    drop the session pin — model and reasoning effort — and re-inherit the global defaults
@@ -133,7 +133,7 @@ MVP 有意放弃与 omp 的完整对等。已接受的差距（在 harness 迭�
 - **每个会话一个 advisor**——无并行 advisor roster 或 WATCHDOG 式文件发现（下一迭代）。
 - **无 advisor tools**——评审者只是一个独立的模型调用；它无法自行核验主张（下下迭代）。
 - **无会话内 advisor 面板**——建议仅以带标签的注入消息呈现；web Advisor 卡片是配置面，不是会话内视图（下下迭代）。
-- **无 transcript 持久化或成本统计**——无可恢复的 advisor 历史或成本可观测性（下下迭代）。
+- **无可恢复的 advisor transcript**——没有可重放的 advisor 历史（下下迭代）；已完成调用的 token 累计见 `/advisor status`，实际投递 note 的元数据记录在 `$DSH_HOME/state/advisor/journal/`，不含 note 正文。
 - **无 delta 内容密钥混淆**——transcript 中出现的 secrets 可能到达 advisor 模型；请通过配置可信的评审模型来缓解。
 - **不隔离不安全的 advisor 输出**——行为异常的 note 可能携带指令性文本；JSON frame + 校验 + advisory-only 框架是仅有的缓解手段，且 note 会原样送达主 transcript（路线图）。
 - **无 `syncBacklog` 追赶等待**——落后很多的 advisor 不会等待主循环；其 backlog 有界且会被丢弃，因此 note 可能在下一次主 turn 开始之后才到达（路线图：context-maintenance batch）。

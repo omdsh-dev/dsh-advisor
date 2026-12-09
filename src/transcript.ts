@@ -171,25 +171,29 @@ function blockText(block: ContentBlock): string {
   }
 }
 
+/** Keep message text from forging a transcript role on a later line. */
+function escapeRoleLabels(value: string): string {
+  return value.replace(/^(\*\*(?:user|agent|tool)\*\*:)/gmu, '\\$1')
+}
+
 /**
  * Render one message as a role-annotated markdown entry: `**user:**` /
- * `**agent:**` labels (spec §4), assistant text plus tool calls (tool intent),
- * tool results tagged `[tool result]`, reasoning excluded (MVP).
+ * `**agent:**` / `**tool:**` labels (spec §4), assistant text plus tool calls
+ * (tool intent), tool results tagged `[tool result]`, reasoning excluded.
  */
 function renderMessage(message: Message): string {
   // V4: tool results are first-class `role: 'tool'` messages (the V3 shape
   // folded them into user-role messages carrying a `tool-result` block — that
-  // arm no longer exists). Keep the `[tool result]` prefix the reviewer model
-  // is prompt-shaped around, and tag a failed invocation so the delta carries
-  // the failure signal (`isError` is the message-level flag in V4).
+  // arm no longer exists). The distinct `**tool:**` role keeps evidence
+  // provenance separate from user text, and `isError` marks a failed call.
   if (message.role === 'tool') {
     const value = message.content.map(blockText).filter((part) => part.length > 0).join('\n')
-    const prefix = message.isError === true ? '**user**: [tool result] (failed)' : '**user**: [tool result]'
+    const prefix = message.isError === true ? '**tool**: [tool result] (failed)' : '**tool**: [tool result]'
     return value.length > 0 ? `${prefix} ${value}` : `${prefix} <empty>`
   }
   if (message.role === 'user') {
     const value = message.content.map(blockText).filter((part) => part.length > 0).join('\n')
-    return value.length > 0 ? `**user**: ${value}` : '**user**: <empty>'
+    return value.length > 0 ? `**user**: ${escapeRoleLabels(value)}` : '**user**: <empty>'
   }
   const parts: string[] = []
   for (const block of message.content) {
@@ -206,7 +210,7 @@ function renderMessage(message: Message): string {
         break
     }
   }
-  return parts.length > 0 ? `**agent**: ${parts.join('\n')}` : '**agent**: <empty>'
+  return parts.length > 0 ? `**agent**: ${escapeRoleLabels(parts.join('\n'))}` : '**agent**: <empty>'
 }
 
 /**
