@@ -2,6 +2,11 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.8.0-alpha.1] - 2026-12-09
+
+- eacdc02 fix(deps): bump ws to 8.23.0 (GHSA-37g9-w4hg-h9qr) (#170)
+- 8f6e27a chore: upgrade dsh to 0.2.3-alpha.4 (#169)
+
 ## [0.7.5] - 2026-11-26
 
 - f4f287e Merge pull request #166 from omdsh-dev/chore/dsh-0.2.2-rc.5
