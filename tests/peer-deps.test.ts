@@ -48,11 +48,11 @@ describe('registry peer contract (dsh line from npm, no link farm)', () => {
   })
 
   it('uses the scoped schemastery peer supplied by the dsh line', () => {
-    // ^3.20.0-alpha.3 tracks what the 0.2.3-alpha.4 dsh line supplies
-    // (`~3.20.0-alpha.3` in dsh-settings); 3.18.4 is the floor the volatile
+    // ^3.20.0 tracks what the 0.3.0-rc.1 dsh line supplies
+    // (`~3.20.0` in dsh-settings); 3.18.4 is the floor the volatile
     // live fields need (`.volatile()` — Schema meta `volatile` +
     // resolve-to-reference — landed there).
-    expect(root.peerDependencies?.['@deepseek-ai/schemastery']).toBe('^3.20.0-alpha.3')
+    expect(root.peerDependencies?.['@deepseek-ai/schemastery']).toBe('^3.20.0')
     expect(root.peerDependencies?.schemastery).toBeUndefined()
     expect(root.devDependencies?.schemastery).toBeUndefined()
   })
