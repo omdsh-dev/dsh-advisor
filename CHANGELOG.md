@@ -2,6 +2,13 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.8.0] - 2026-12-12
+
+- e11e52c chore(deps): upgrade dsh to 0.3.0-rc.1 (#177)
+- df4d7d4 test: keep the delivery journal out of the developer's own home (#176)
+- 33089ad fix: harden advisor evidence and usage accounting (#175)
+- 050f092 Merge pull request #174 from triagmas/feat/advisor-quality-tokens
+
 ## [0.8.0-alpha.1] - 2026-12-09
 
 - eacdc02 fix(deps): bump ws to 8.23.0 (GHSA-37g9-w4hg-h9qr) (#170)
