@@ -2,6 +2,10 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.8.1] - 2026-12-14
+
+- 1eb57d9 chore(deps): upgrade dsh to 0.3.0-rc.2 (#179)
+
 ## [0.8.0] - 2026-12-12
 
 - e11e52c chore(deps): upgrade dsh to 0.3.0-rc.1 (#177)
