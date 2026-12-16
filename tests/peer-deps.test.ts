@@ -48,7 +48,7 @@ describe('registry peer contract (dsh line from npm, no link farm)', () => {
   })
 
   it('uses the scoped schemastery peer supplied by the dsh line', () => {
-    // ^3.20.0 tracks what the 0.3.0-rc.2 dsh line supplies
+    // ^3.20.0 tracks what the 0.3.0-rc.3 dsh line supplies
     // (`~3.20.0` in dsh-settings); 3.18.4 is the floor the volatile
     // live fields need (`.volatile()` — Schema meta `volatile` +
     // resolve-to-reference — landed there).
