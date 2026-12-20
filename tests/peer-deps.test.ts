@@ -62,8 +62,14 @@ describe('registry peer contract (dsh line from npm, no link farm)', () => {
     expect(workspace).toMatch(/autoInstallPeers\s*:\s*true/)
   })
 
-  it('prepare is build-only; dsh:link scripts and the link-farm script are gone', () => {
-    expect(root.scripts.prepare).toBe('pnpm build')
+  it('ships prebuilt lib with no install hooks; dsh:link scripts and the link-farm script are gone', () => {
+    expect(root.scripts.prepare).toBeUndefined()
+    for (const hook of ['preinstall', 'install', 'postinstall']) {
+      expect(root.scripts[hook], hook).toBeUndefined()
+    }
+    expect(root.scripts.prepack).toBe('pnpm build')
+    expect(existsSync(resolve(repo, 'lib', 'index.js'))).toBe(true)
+    expect(existsSync(resolve(repo, 'lib', 'client.js'))).toBe(true)
     expect(root.scripts['dsh:link']).toBeUndefined()
     expect(root.scripts['dsh:link:check']).toBeUndefined()
     expect(existsSync(resolve(repo, 'scripts', 'setup-dsh-links.mjs'))).toBe(false)

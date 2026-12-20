@@ -1,7 +1,6 @@
 # Node / build artifacts
 node_modules/
 dist/
-lib/
 coverage/
 *.tsbuildinfo
 *.tgz

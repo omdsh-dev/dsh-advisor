@@ -49,7 +49,6 @@ CI 在 PR 与 `main` push 上运行：`pnpm install --frozen-lockfile` → `pnpm
 
 ```sh
 cd <plugin-repo>
-pnpm install          # 构建组合包（prepare 自建）
 dsh plugin --profile web add .   # <name> = 你的 profile 名
 dsh --profile web --dump-config   # 应出现 "# == dsh-advisor" 层与 advisor 行
 dsh --profile web                  # 重启 dsh 会话使宿主半与客户端半加载

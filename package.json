@@ -40,7 +40,6 @@
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
     "build": "tsc -p tsconfig.build.json && node scripts/build-client.mjs",
-    "prepare": "pnpm build",
     "prepack": "pnpm build",
     "test": "vitest run"
   },

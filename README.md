@@ -34,7 +34,7 @@ dsh plugin --profile dsh-tui add dsh-advisor  # dsh-tui terminal profile
 dsh plugin --profile web update dsh-advisor@latest   # update — the same --profile flag picks the target
 ```
 
-Same plugin, either front end — the only difference is the `--profile` flag. Pin a version with `@<version>` (e.g. `dsh-advisor@0.1.0`). A registry install fetches the published tarball, which ships the built artifacts (`lib/` + `cordis.patch.yml`) — nothing builds on the target machine, and runtime dependencies (`@deepseek-ai/cordis`, `@deepseek-ai/schemastery`, `@deepseek-ai/dsh-*` peers) resolve through the dsh installation's flat profile module fallback — no extra install step. Registry / git / tarball / local-directory variants (local-dir from a built checkout: `dsh plugin --profile web add .` or `dsh plugin --profile dsh-tui add .`), web Settings exposure, uninstall, and `--dump-config` verification → [docs/install.md](docs/install.md).
+Same plugin, either front end — the only difference is the `--profile` flag. Pin a version with `@<version>` (e.g. `dsh-advisor@0.1.0`). A registry install fetches the published tarball, which ships the built artifacts (`lib/` + `cordis.patch.yml`) — nothing builds on the target machine, and runtime dependencies (`@deepseek-ai/cordis`, `@deepseek-ai/schemastery`, `@deepseek-ai/dsh-*` peers) resolve through the dsh installation's flat profile module fallback — no extra install step. The built `lib/` is committed, so Git and local-directory installs (`dsh plugin --profile web add .` or `dsh plugin --profile dsh-tui add .`) run no build script either. Registry / git / tarball / local-directory variants, web Settings exposure, uninstall, and `--dump-config` verification → [docs/install.md](docs/install.md).
 
 ### Configuration
 

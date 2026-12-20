@@ -7,12 +7,14 @@ uninstall. The quick version lives in the [README](../README.md#install).
 
 - A dsh runtime environment (`$DSH_HOME`, default `~/.dsh`) and a writable
   target profile (e.g. `web`); restart the dsh session after installing.
-- A registry install needs only pnpm on PATH (`dsh plugin` is a pnpm
-  forwarder). Building from source (git / local / tarball installs below)
-  additionally needs **node** (≥ 22) and registry auth for the private
-  `@deepseek-ai/*` peers — `prepare` runs `pnpm build` only (no `DSH_HOME`
-  source-tree prerequisite for dependency resolution; the peers resolve from
-  the npm registry via `autoInstallPeers` + the `~/.npmrc` auth token).
+- Installing from the registry, a Git commit, a tarball, or a local directory
+  needs only pnpm on PATH (`dsh plugin` is a pnpm forwarder); the shipped
+  `lib/` is already built, so no build step runs. Editing the plugin
+  (`pnpm install` and `pnpm build` / `pnpm test`) additionally needs **node**
+  (≥ 22) and registry auth for the private `@deepseek-ai/*` peers (no
+  `DSH_HOME` source-tree prerequisite for dependency resolution; the peers
+  resolve from the npm registry via `autoInstallPeers` + the `~/.npmrc` auth
+  token).
 
 ## 1. Web / Desktop UI install
 
@@ -43,6 +45,10 @@ dependencies (`@deepseek-ai/cordis`, `@deepseek-ai/schemastery`, and the `@deeps
 peers) are declared as peerDependencies and resolved by the dsh installation's
 flat profile module fallback — no extra install step.
 
+A Git install pinned to a commit, e.g.
+`dsh plugin --profile web add git+https://github.com/omdsh-dev/dsh-advisor.git#<commit>`,
+installs the committed `lib/` directly and likewise runs no build script.
+
 - **Version pinning**: append `@<version>` to pin (e.g. `dsh-advisor@0.1.0`).
   Registry packages have no commit pinning; use the [local directory
   install](#3-local-directory-install-development--verification) to test
@@ -51,17 +57,18 @@ flat profile module fallback — no extra install step.
 ## 3. Local directory install (development / verification)
 
 ```sh
-pnpm install                  # build the bundle (prepare self-build)
 dsh plugin --profile web add .   # <name> = your profile name
 ```
 
 `dsh plugin add` appends the bundle to the profile's `dsh.profile.bundles`
 (the package declares `dsh.bundle`); the bundle inserts one plugin row —
-`id: advisor`, `name: dsh-advisor` (see `cordis.patch.yml`). A local `add .`
-goes through pnpm's `link:` dependency, for which pnpm does **not** run
-prepare/postinstall — build the bundle with `pnpm install` (or `pnpm build`)
-before adding. No host patching is involved: the plugin runs entirely from its
-plugin config row (see [Web Settings exposure](#6-web-settings-exposure)).
+`id: advisor`, `name: dsh-advisor` (see `cordis.patch.yml`). The checkout
+includes the built `lib/`, and a local `add .` goes through pnpm's `link:`
+dependency, for which pnpm does **not** run prepare/postinstall — no build
+step is needed. After editing `src/`, run `pnpm install` once and
+`pnpm build` to refresh `lib/` (host files and `lib/client.js`). No host
+patching is involved: the plugin runs entirely from its plugin config row
+(see [Web Settings exposure](#6-web-settings-exposure)).
 
 ## 4. Tarball install
 
@@ -71,7 +78,7 @@ dsh plugin --profile web add dsh-advisor-0.1.0.tgz
 ```
 
 A tarball ships the built artifacts (`lib/` + `cordis.patch.yml`), so no
-`prepare` script runs and no build permission is needed. Runtime dependencies
+install hook runs on the target and no build permission is needed. Runtime dependencies
 (`@deepseek-ai/cordis`, `@deepseek-ai/schemastery`, and `@deepseek-ai/dsh-{session,agent,llm,commands,timeout}`)
 are declared as peerDependencies and resolved by the dsh installation's flat
 profile module fallback — no extra install step.

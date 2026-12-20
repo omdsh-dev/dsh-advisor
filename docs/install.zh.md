@@ -5,7 +5,7 @@
 ## 前置条件
 
 - 可用的 dsh 运行环境（`$DSH_HOME`，默认 `~/.dsh`）与可写的目标 profile（如 `web`）；安装后重启 dsh 会话。
-- registry 安装只需 PATH 上有 pnpm（`dsh plugin` 是 pnpm 转发器）。从源码构建（下文 git / 本地目录 / tarball 安装）另需 **node**（≥ 22）与私有 `@deepseek-ai/*` peers 的 registry 认证——`prepare` 只运行 `pnpm build`（依赖解析不需要 `DSH_HOME` 源码树前置条件；peers 经 `autoInstallPeers` + `~/.npmrc` 认证令牌从 npm registry 解析）。
+- 从 registry、Git commit、tarball 或本地目录安装只需 PATH 上有 pnpm（`dsh plugin` 是 pnpm 转发器）；随包提供的 `lib/` 已构建，不会运行构建步骤。修改插件源码后重新构建（`pnpm install` 以及 `pnpm build` / `pnpm test`）另需 **node**（≥ 22）与私有 `@deepseek-ai/*` peers 的 registry 认证（依赖解析不需要 `DSH_HOME` 源码树前置条件；peers 经 `autoInstallPeers` + `~/.npmrc` 认证令牌从 npm registry 解析）。
 
 ## 1. Web / Desktop 界面安装
 
@@ -25,16 +25,17 @@ dsh plugin --profile web add dsh-advisor   # <name> = 你的 profile 名
 
 registry 安装拉取的是已发布的 tarball，其中自带构建产物（`lib/` + `cordis.patch.yml`）且没有 `install` / `postinstall` 脚本——不会运行 `prepare` 构建，也无需构建权限。运行时依赖（`@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 与 `@deepseek-ai/dsh-*` peers）声明为 peerDependencies，由 dsh 安装的扁平 profile module fallback 解析——无需额外安装步骤。
 
+钉到某个 commit 的 Git 安装（例如 `dsh plugin --profile web add git+https://github.com/omdsh-dev/dsh-advisor.git#<commit>`）直接使用已提交的 `lib/`，同样不会运行构建脚本。
+
 - **版本钉住**：追加 `@<version>` 即可（如 `dsh-advisor@0.1.0`）。registry 包没有 commit 钉住；要测试未发布改动，用下面的[本地目录安装](#3-本地目录安装开发--验证)。
 
 ## 3. 本地目录安装（开发 / 验证）
 
 ```sh
-pnpm install                  # 构建组合包（prepare 自建）
 dsh plugin --profile web add .   # <name> = 你的 profile 名
 ```
 
-`dsh plugin add` 会把组合包追加到 profile 的 `dsh.profile.bundles`（包声明了 `dsh.bundle`）；组合包插入一行插件配置 —— `id: advisor`，`name: dsh-advisor`（见 `cordis.patch.yml`）。本地 `add .` 走 pnpm 的 `link:` 依赖，pnpm **不会**为 `link:` 依赖运行 prepare/postinstall——请先用 `pnpm install`（或 `pnpm build`）构建好组合包再添加。无需任何宿主补丁：插件完全通过插件配置行运行（见 [web Settings 暴露](#6-web-settings-暴露)）。
+`dsh plugin add` 会把组合包追加到 profile 的 `dsh.profile.bundles`（包声明了 `dsh.bundle`）；组合包插入一行插件配置 —— `id: advisor`，`name: dsh-advisor`（见 `cordis.patch.yml`）。checkout 自带已构建的 `lib/`，本地 `add .` 走 pnpm 的 `link:` 依赖，pnpm **不会**为 `link:` 依赖运行 prepare/postinstall——无需先构建。修改 `src/` 后先跑一次 `pnpm install`，再执行 `pnpm build` 刷新 `lib/`（宿主文件与 `lib/client.js`）。无需任何宿主补丁：插件完全通过插件配置行运行（见 [web Settings 暴露](#6-web-settings-暴露)）。
 
 ## 4. tarball 安装
 
@@ -43,7 +44,7 @@ pnpm pack
 dsh plugin --profile web add dsh-advisor-0.1.0.tgz
 ```
 
-tarball 附带的是构建产物（`lib/` + `cordis.patch.yml`），因此不会运行 `prepare` 脚本，也无需构建权限。运行时依赖（`@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 与 `@deepseek-ai/dsh-{session,agent,llm,commands,timeout}`）声明为 peerDependencies，由 dsh 安装的扁平 profile module fallback 解析——无需额外安装步骤。
+tarball 附带的是构建产物（`lib/` + `cordis.patch.yml`），因此目标机不会运行安装钩子，也无需构建权限。运行时依赖（`@deepseek-ai/cordis`、`@deepseek-ai/schemastery` 与 `@deepseek-ai/dsh-{session,agent,llm,commands,timeout}`）声明为 peerDependencies，由 dsh 安装的扁平 profile module fallback 解析——无需额外安装步骤。
 
 ## 5. dsh-tui profile 安装
 
