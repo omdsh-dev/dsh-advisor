@@ -43,8 +43,8 @@
 import { type ReactNode } from 'react';
 import type { InjectFace, PropsLocale, PropsRuntime, SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
-import type { AdvisorSuggestionController, AdvisorSuggestionState } from './next-prompt-store.ts';
-import type { AdvisorAdviceController, AdvisorAdviceState } from './advice-store.ts';
+import type { AdvisorSuggestionController, AdvisorSuggestionState } from './next-prompt-store.js';
+import type { AdvisorAdviceController, AdvisorAdviceState } from './advice-store.js';
 /** How long a freshly delivered advisor note occupies the single dock row. */
 export declare const ADVICE_TIP_MS = 2000;
 /**

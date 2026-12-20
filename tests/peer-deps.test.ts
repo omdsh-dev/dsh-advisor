@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -70,6 +71,8 @@ describe('registry peer contract (dsh line from npm, no link farm)', () => {
     expect(root.scripts.prepack).toBe('pnpm build')
     expect(existsSync(resolve(repo, 'lib', 'index.js'))).toBe(true)
     expect(existsSync(resolve(repo, 'lib', 'client.js'))).toBe(true)
+    const tracked = execFileSync('git', ['ls-files', '--error-unmatch', 'lib/index.js', 'lib/client.js'], { cwd: repo, encoding: 'utf8' })
+    expect(tracked.trim().split('\n').sort()).toEqual(['lib/client.js', 'lib/index.js'])
     expect(root.scripts['dsh:link']).toBeUndefined()
     expect(root.scripts['dsh:link:check']).toBeUndefined()
     expect(existsSync(resolve(repo, 'scripts', 'setup-dsh-links.mjs'))).toBe(false)

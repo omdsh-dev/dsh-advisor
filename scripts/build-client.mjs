@@ -36,7 +36,7 @@ import { build } from 'esbuild'
 import { transform } from 'lightningcss'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const require = createRequire(import.meta.url)
@@ -260,6 +260,21 @@ const tsc = spawnSync(process.execPath, [tscBin, '-p', 'tsconfig.client.json'], 
 if (tsc.status !== 0) {
   throw new Error(`client bundle declarations failed (tsc -p tsconfig.client.json, exit ${String(tsc.status)})`)
 }
+// The shipped tree contains only .d.ts siblings, so .ts/.tsx specifiers in the
+// emitted declarations would not resolve under node16/nodenext consumers.
+const rewriteDeclarationSpecifiers = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) { rewriteDeclarationSpecifiers(path); continue }
+    if (!entry.name.endsWith('.d.ts')) continue
+    const text = readFileSync(path, 'utf8')
+    const next = text
+      .replace(/(from\s+['"])(\.\.?\/[^'"]+)\.tsx?(['"])/g, '$1$2.js$3')
+      .replace(/(import\(\s*['"])(\.\.?\/[^'"]+)\.tsx?(['"]\s*\))/g, '$1$2.js$3')
+    if (next !== text) writeFileSync(path, next)
+  }
+}
+rewriteDeclarationSpecifiers(join('lib', 'client'))
 const clientDts = join('lib', 'client.d.ts')
 writeFileSync(clientDts, `export * from './client/index.js'\n`)
 

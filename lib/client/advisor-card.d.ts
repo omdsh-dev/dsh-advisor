@@ -70,7 +70,7 @@
 import type { ReactNode } from 'react';
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
-import type { AdvisorSettingsState, AdvisorSettingsStore } from './advisor-store.ts';
+import type { AdvisorSettingsState, AdvisorSettingsStore } from './advisor-store.js';
 /** Injected dependencies of {@link AdvisorCard} (slot `inject`). The `hooks`
  * compartment carries the bare snapshot store; the slot renderer binds it to
  * the `useSnapshot` selector hook the component consumes (host renderer contract). */

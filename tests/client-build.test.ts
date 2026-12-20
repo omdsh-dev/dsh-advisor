@@ -63,6 +63,22 @@ describe('client bundle contract (scripts/build-client.mjs)', () => {
     expect(existsSync(artifact), 'lib/client.js exists after the build').toBe(true)
   })
 
+  it('emits resolved .js specifiers in the shipped client declarations', () => {
+    const dtsRoot = resolve(repo, 'lib', 'client')
+    const files = readdirSync(dtsRoot, { recursive: true })
+      .map((entry) => String(entry))
+      .filter((entry) => entry.endsWith('.d.ts'))
+    expect(files.length).toBeGreaterThan(0)
+    const offenders: string[] = []
+    for (const file of files) {
+      const text = readFileSync(resolve(dtsRoot, file), 'utf8')
+      for (const match of text.matchAll(/from\s+['"](\.[^'"]+\.(?:ts|tsx))['"]/g)) {
+        offenders.push(`${file}: ${match[0]}`)
+      }
+    }
+    expect(offenders, 'relative .ts/.tsx imports in the shipped declaration tree').toEqual([])
+  })
+
   it('emits the closure-factory load handoff with the dsh-advisor id', () => {
     const bundle = readFileSync(resolve(repo, 'lib/client.js'), 'utf8')
     expect(bundle).toContain('window.__ModuleLoader__.load(')

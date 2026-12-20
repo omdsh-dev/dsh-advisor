@@ -51,11 +51,11 @@ T4 提取与 T6 投递之间的守门员：normalize（小写 + NFKC + 非字母
 *Avoid:* 依赖 apiproxy `describe` 读写 advisor 配置（白名单不含 advisor）；把 gateway 当唯一配置源而不回退 bridge
 
 ### mount-only bundle（纯挂载 bundle）
-交付约束：对 dsh 源码树**零本地修改**。`dsh.bundle.patch` → `cordis.patch.yml` 向 profile 插入一行插件（`id: advisor`）；registry / tarball 安装携带构建产物（`lib/` + `cordis.patch.yml`），无 install / postinstall 脚本、无需构建权限。无 `patches/`、无 autopatch 链路；升级 dsh 无需重打。本地 `dsh plugin add .` 走 pnpm `link:`，pnpm 不跑 prepare——需先 `pnpm install` / `pnpm build` 出 bundle。
+交付约束：对 dsh 源码树**零本地修改**。`dsh.bundle.patch` → `cordis.patch.yml` 向 profile 插入一行插件（`id: advisor`）；registry / Git / tarball / 本地目录安装都使用已提交或随包的构建产物（`lib/` + `cordis.patch.yml`），无 install / postinstall / prepare 脚本、无需构建权限。无 `patches/`、无 autopatch 链路；升级 dsh 无需重打。本地 `dsh plugin add .` 走 pnpm `link:`，pnpm 不跑构建——checkout 自带 `lib/`，无需先 `pnpm install` / `pnpm build`；修改 `src/` 后再构建刷新 `lib/`。
 *Avoid:* patch 交付 / 本地修改交付（历史方案，已移除）
 
 ### registry peers（开发期依赖解析）
-私有 `@deepseek-ai/*` 包**只**作 `peerDependencies`（绝不进 `dependencies` / `devDependencies`）：`pnpm-workspace.yaml` 的 `autoInstallPeers: true` + 用户级 `~/.npmrc` registry 认证令牌从 npm registry 解析 `@deepseek-ai/*`（pnpm 11 起项目级 `.npmrc` 不再展开 `${NPM_TOKEN}`；无本地 link farm，`nodeLinker: hoisted`）。`tests/peer-deps.test.ts` 数据驱动钉住该契约（peer-only、`dsh-*` peers 共享 package.json 中的同一 range、autoInstallPeers、scoped schemastery、prepare 仅 build）。运行时值 import 保持 external，由宿主 in-box / 扁平 profile 模块 fallback 解析。
+私有 `@deepseek-ai/*` 包**只**作 `peerDependencies`（绝不进 `dependencies` / `devDependencies`）：`pnpm-workspace.yaml` 的 `autoInstallPeers: true` + 用户级 `~/.npmrc` registry 认证令牌从 npm registry 解析 `@deepseek-ai/*`（pnpm 11 起项目级 `.npmrc` 不再展开 `${NPM_TOKEN}`；无本地 link farm，`nodeLinker: hoisted`）。`tests/peer-deps.test.ts` 数据驱动钉住该契约（peer-only、`dsh-*` peers 共享 package.json 中的同一 range、autoInstallPeers、scoped schemastery、无安装钩子且 `lib/` 已提交跟踪）。运行时值 import 保持 external，由宿主 in-box / 扁平 profile 模块 fallback 解析。
 *Avoid:* peer-stubs / tsconfig paths / 本地 link farm（历史方案，已移除）
 
 ### /advisor commands

@@ -17,21 +17,21 @@
  * `settingsSchema` service). Mirrors the ui-models reference entry.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis';
-import { type AdvisorKey } from './locales.ts';
-export type { AdvisorCardInjected, AdvisorCardProps } from './advisor-card.tsx';
-export type { AdvisorSessionActionInjected, AdvisorSessionActionProps } from './advisor-session.tsx';
-export type { ComposerDockTipInjected, ComposerDockTipProps } from './composer-dock-tip.tsx';
-export type { AdvisorKey } from './locales.ts';
-export type { AdvisorDraft, AdvisorSessionMenuState, AdvisorSessionModelController, AdvisorSessionRpcPayload, AdvisorSessionSelection, AdvisorSessionSnapshotView, AdvisorSettingsState, AdvisorSettingsStore, ApplyFailure, ApplyState, ModelOption, ModelsEmptyReason, ProviderOption, } from './advisor-store.ts';
-export type { AdvisorSuggestionController, AdvisorSuggestionState, } from './next-prompt-store.ts';
-export type { AdvisorAdvice, AdvisorAdviceController, AdvisorAdviceState } from './advice-store.ts';
+import { type AdvisorKey } from './locales.js';
+export type { AdvisorCardInjected, AdvisorCardProps } from './advisor-card.js';
+export type { AdvisorSessionActionInjected, AdvisorSessionActionProps } from './advisor-session.js';
+export type { ComposerDockTipInjected, ComposerDockTipProps } from './composer-dock-tip.js';
+export type { AdvisorKey } from './locales.js';
+export type { AdvisorDraft, AdvisorSessionMenuState, AdvisorSessionModelController, AdvisorSessionRpcPayload, AdvisorSessionSelection, AdvisorSessionSnapshotView, AdvisorSettingsState, AdvisorSettingsStore, ApplyFailure, ApplyState, ModelOption, ModelsEmptyReason, ProviderOption, } from './advisor-store.js';
+export type { AdvisorSuggestionController, AdvisorSuggestionState, } from './next-prompt-store.js';
+export type { AdvisorAdvice, AdvisorAdviceController, AdvisorAdviceState } from './advice-store.js';
 declare module '@deepseek-ai/dsh-client-ui-slots' {
     interface LocaleNamespaceMap {
         /** The Advisor settings card copy. */
         'settings.advisor': AdvisorKey;
     }
 }
-export { refreshIfLoaded } from './advisor-store.ts';
+export { refreshIfLoaded } from './advisor-store.js';
 /**
  * Required services (cordis fiber inject). The target slot is declared by
  * ui-plugin-manager's apply (its `plugins` main-panel entry), whose activation
