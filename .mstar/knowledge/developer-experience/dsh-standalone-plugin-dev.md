@@ -5,7 +5,7 @@ problem_type: developer_experience
 category: developer-experience
 severity: medium
 title: Building a standalone dsh plugin bundle against private @deepseek-ai packages
-description: Verified recipe for a path-free standalone dsh plugin repo: dev-time resolution of private @deepseek-ai packages from the npm registry via autoInstallPeers + registry auth (superseding the committed link-farm script, peer-stubs, and gitignored shim overlay), prepare-based git-URL installs, bundle packaging, and install smoke testing.
+description: Verified recipe for a path-free standalone dsh plugin repo: dev-time resolution of private @deepseek-ai packages from the npm registry via autoInstallPeers + registry auth (superseding the committed link-farm script, peer-stubs, and gitignored shim overlay), committed-lib git-URL installs with prepack-only builds, bundle packaging, and install smoke testing.
 tags:
   - dsh
   - plugin
@@ -13,13 +13,13 @@ tags:
   - link-farm
   - peer-dependencies
   - git-install
-  - prepare
-last_updated: 2026-08-15
+  - prepack
+last_updated: 2026-12-20
 applies_when:
   - Creating a new standalone dsh plugin package outside the dsh monorepo
   - Debugging module-resolution failures for @deepseek-ai imports in a plugin
   - Packaging a dsh bundle for `dsh plugin add` distribution (tarball or git URL)
-  - Making a plugin installable from a git URL (needs a prepare build)
+  - Making a plugin installable from a git URL (committed lib/, no build script)
 ---
 
 # Standalone dsh plugin development (verified recipe)
