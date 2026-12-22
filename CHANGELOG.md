@@ -2,6 +2,10 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.8.3] - 2026-12-22
+
+- 6b060fe chore(deps): bump vite from 8.3.4 to 8.4.5 (#184)
+
 ## [0.8.2] - 2026-12-16
 
 - 930b396 chore(deps): upgrade dsh to 0.3.0-rc.3 (#181)
