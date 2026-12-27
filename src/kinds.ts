@@ -50,7 +50,7 @@ import type { ContextFormed, Message } from '@deepseek-ai/dsh-llm'
  * `tool-registry` and dsh-agent's `model-selection`). The kind is owned by
  * this module and pinned to the one context form the advisor declares.
  */
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     advisor: { kind: 'advisor' } & ContextFormed
   }
