@@ -2,6 +2,10 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.9.0] - 2026-12-27
+
+- 8313db2 Merge pull request #187 from omdsh-dev/chore/dsh-0.4.0-rc.1
+
 ## [0.8.3] - 2026-12-22
 
 - 6b060fe chore(deps): bump vite from 8.3.4 to 8.4.5 (#184)
