@@ -73,7 +73,7 @@ describe('advisor session endpoints (unit, scripted face)', () => {
     const getSession = vi.fn((): AdvisorSessionRpcResult => snapshot({
       sessionId: 'sess-1', enabled: false, lifetime: 'live-session',
     }))
-    const { gateway } = scripted({ getSession, setSessionModel: vi.fn(), resetSessionModel: vi.fn() })
+    const { gateway } = scripted({ getSession, setSessionModel: vi.fn(), resetSessionModel: vi.fn(), setSessionAuxiliary: vi.fn() })
     expect(gateway.getSession('sess-1')).toEqual({
       snapshot: { sessionId: 'sess-1', enabled: false, lifetime: 'live-session' },
     })
@@ -103,6 +103,7 @@ describe('advisor session endpoints (unit, scripted face)', () => {
       getSession: () => snapshot(undefined as never),
       setSessionModel,
       resetSessionModel,
+      setSessionAuxiliary: vi.fn(),
     })
     for (const bad of [undefined, 42, {}, { provider: 'p' }, { model: 'm' }, { provider: '', model: 'm' }, { provider: 'p x', model: 'm' }]) {
       const result = await gateway.setSessionModel('sess-1', bad)
@@ -126,6 +127,7 @@ describe('advisor session endpoints (unit, scripted face)', () => {
       getSession: () => snapshot(undefined as never),
       setSessionModel,
       resetSessionModel,
+      setSessionAuxiliary: vi.fn(),
     })
     await gateway.setSessionModel('sess-1', null)
     expect(resetSessionModel).toHaveBeenCalledWith('sess-1')
@@ -145,6 +147,33 @@ describe('advisor session endpoints (unit, scripted face)', () => {
     }
     expect(setSessionModel).toHaveBeenCalledTimes(2)
     expect(resetSessionModel).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes selection { mode: "auxiliary" } to the auxiliary arm and rejects unknown modes', async () => {
+    const setSessionAuxiliary = vi.fn((): AdvisorSessionRpcResult => snapshot({
+      sessionId: 'sess-1', enabled: true, lifetime: 'live-session', modelOverrideMode: 'auxiliary', modelMode: 'auxiliary',
+    }))
+    const setSessionModel = vi.fn(async (): Promise<AdvisorSessionRpcResult> => snapshot(undefined as never))
+    const resetSessionModel = vi.fn((): AdvisorSessionRpcResult => snapshot(undefined as never))
+    const { gateway } = scripted({
+      getSession: () => snapshot(undefined as never),
+      setSessionModel,
+      resetSessionModel,
+      setSessionAuxiliary,
+    })
+    const result = await gateway.setSessionModel('sess-1', { mode: 'auxiliary' })
+    expect(result).toEqual({
+      snapshot: {
+        sessionId: 'sess-1', enabled: true, lifetime: 'live-session', modelOverrideMode: 'auxiliary', modelMode: 'auxiliary',
+      },
+    })
+    expect(setSessionAuxiliary).toHaveBeenCalledWith('sess-1')
+    expect(setSessionModel).not.toHaveBeenCalled()
+    for (const mode of ['primary', 'custom ', 42]) {
+      const bad = await gateway.setSessionModel('sess-1', { mode, provider: 'p', model: 'm' })
+      expect(bad).toEqual({ error: { tag: 'advisor/rejected', message: expect.any(String) } })
+    }
+    expect(setSessionAuxiliary).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -178,7 +207,7 @@ async function compose(): Promise<Harness> {
   const resolveModelInfo = vi.fn(async () => ({ provider: 'deepseek', model: 'deepseek-chat' }))
   ctx.provide('agents', { get: (id: string) => (id === 'sess-1' ? agentDouble(id) : undefined) } as never)
   ctx.provide('llm', { stream: async () => {}, resolveModelInfo } as never)
-  const entry = new MemoryEntryConfig(entryConfig())
+  const entry = new MemoryEntryConfig(entryConfig({ modelMode: 'custom' }))
   await ctx.plugin(harnessAdvisorPlugin(), entry.config)
   await vi.waitFor(() => {
     expect(ctx.reflect.props['advisor']).toEqual({ type: 'service' })
@@ -199,6 +228,7 @@ describe('composed session endpoints (apply wiring)', () => {
         sessionId: 'sess-1',
         enabled: false,
         lifetime: 'live-session',
+        modelMode: 'custom',
         disabledReason: expect.any(String),
       },
     })
@@ -247,6 +277,7 @@ describe('composed session endpoints (apply wiring)', () => {
         sessionId: 'sess-1',
         enabled: false,
         lifetime: 'live-session',
+        modelMode: 'custom',
       },
     })
   })
@@ -265,6 +296,8 @@ describe('composed session endpoints (apply wiring)', () => {
         enabled: true,
         lifetime: 'live-session',
         modelOverride: { provider: 'deepseek', model: 'deepseek-chat' },
+        modelOverrideMode: 'custom',
+        modelMode: 'custom',
         modelSource: 'session',
         effectiveModel: { provider: 'deepseek', model: 'deepseek-chat' },
         // GitHub issue #142: the pin carries no effort (inherit), and the fresh
@@ -298,6 +331,7 @@ describe('composed session endpoints (apply wiring)', () => {
         sessionId: 'sess-1',
         enabled: false,
         lifetime: 'live-session',
+        modelMode: 'custom',
         disabledReason: expect.any(String),
       },
     })
@@ -317,7 +351,7 @@ describe('composed session endpoints (apply wiring)', () => {
     // The global default has no pair (entry config — resolved to
     // disabled-with-reason) — the session pin never leaked into the entry
     // config, and `advisor/set` stayed the only global writer.
-    expect(global).toMatchObject({ config: { enabled: false, disabledReason: expect.any(String) } })
+    expect(global).toMatchObject({ config: { enabled: false, modelMode: 'custom', disabledReason: expect.any(String) } })
     expect(global).not.toMatchObject({ config: { provider: 'deepseek' } })
   })
 
@@ -352,7 +386,7 @@ describe('composed session endpoints (apply wiring)', () => {
     ctx.provide('agents', { get: (id: string) => (id === 'sess-1' ? agentDouble(id) : undefined) } as never)
     const resolveModelInfo = vi.fn(async () => { throw new Error('unknown route') })
     ctx.provide('llm', { stream: async () => {}, resolveModelInfo } as never)
-    const entry = new MemoryEntryConfig(entryConfig())
+    const entry = new MemoryEntryConfig(entryConfig({ modelMode: 'custom' }))
     await ctx.plugin(harnessAdvisorPlugin(), entry.config)
     await vi.waitFor(() => expect(ctx.reflect.props['advisor']).toEqual({ type: 'service' }))
 
@@ -374,6 +408,7 @@ describe('composed session endpoints (apply wiring)', () => {
         sessionId: 'sess-1',
         enabled: false,
         lifetime: 'live-session',
+        modelMode: 'custom',
         disabledReason: expect.any(String),
       },
     })

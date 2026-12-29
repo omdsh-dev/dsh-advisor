@@ -4,3 +4,5 @@
 - insert:
     - id: advisor
       name: dsh-advisor
+    - id: auxiliary-model-advisor
+      name: '@deepseek-ai/dsh-auxiliary-model/slot'

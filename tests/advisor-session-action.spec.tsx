@@ -413,6 +413,8 @@ describe('advisor session header action (B2)', () => {
     await settled({ controller })
     view.rerender(<AdvisorSessionAction {...props} />)
 
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'custom' } })
+    view.rerender(<AdvisorSessionAction {...props} />)
     fireEvent.change(screen.getByLabelText(en.provider), { target: { value: 'deepseek' } })
     view.rerender(<AdvisorSessionAction {...props} />)
     fireEvent.change(screen.getByLabelText(en.model), { target: { value: 'deepseek-chat' } })
@@ -467,6 +469,8 @@ describe('advisor session header action (B2)', () => {
     fireEvent.click(screen.getByRole('button', { name: en.sessionReset }))
     await waitFor(() => expect(rpc.calls).toHaveLength(2))
     expect(rpc.last().args).toEqual({ sessionId: 'sess-1', selection: null })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
 
     // Inheriting session (source global) — nothing to reset, the action says so.
     const inheriting = harness(ok(SESSION_SNAPSHOT))
@@ -512,6 +516,8 @@ describe('advisor session reasoning effort (issue #142)', () => {
 
   /** Stage provider + model (fires the reasoning lookup, the next rpc call). */
   async function stagePair(h: Harness, view: RenderResult): Promise<void> {
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'custom' } })
+    view.rerender(<AdvisorSessionAction {...h.props} />)
     fireEvent.change(screen.getByLabelText(en.provider), { target: { value: 'deepseek' } })
     view.rerender(<AdvisorSessionAction {...h.props} />)
     fireEvent.change(screen.getByLabelText(en.model), { target: { value: 'deepseek-chat' } })
@@ -542,6 +548,8 @@ describe('advisor session reasoning effort (issue #142)', () => {
     await settled({ controller: h.controller })
     view.rerender(<AdvisorSessionAction {...h.props} />)
 
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'custom' } })
+    view.rerender(<AdvisorSessionAction {...h.props} />)
     // No model chosen yet: disabled, inherit-only (the declared ids are
     // unknown until a model is picked).
     const idle = screen.getByLabelText(en.sessionEffort) as HTMLSelectElement
@@ -581,6 +589,8 @@ describe('advisor session reasoning effort (issue #142)', () => {
     })
     const view = await openPanel(h)
 
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'custom' } })
+    view.rerender(<AdvisorSessionAction {...h.props} />)
     // Stage model A and resolve its efforts; pick A's 'low'.
     fireEvent.change(screen.getByLabelText(en.provider), { target: { value: 'deepseek' } })
     view.rerender(<AdvisorSessionAction {...h.props} />)
@@ -1059,5 +1069,58 @@ describe('advisor session reasoning effort (issue #142)', () => {
     await settled({ controller: h2.controller })
     view2.rerender(<AdvisorSessionAction {...h2.props} />)
     expect(screen.getByRole('dialog').textContent).not.toContain('Effort:')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Model source: official auxiliary model vs custom (2026-12-29)
+// ---------------------------------------------------------------------------
+
+describe('advisor session model source', () => {
+  it('shows the official auxiliary model and sends a session auxiliary selection', async () => {
+    const auxiliary = {
+      snapshot: {
+        sessionId: 'sess-1',
+        enabled: true,
+        lifetime: 'live-session' as const,
+        modelMode: 'auxiliary' as const,
+        modelSource: 'global' as const,
+        effectiveModel: { provider: 'deepseek', model: 'deepseek-chat' },
+      },
+    }
+    const { props, rpc, controller } = harness(ok(auxiliary))
+    const view = render(<AdvisorSessionAction {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: en.sessionExpand }))
+    await waitFor(() => expect(rpc.calls).toHaveLength(1))
+    rpc.settle(ok(auxiliary))
+    await settled({ controller })
+    view.rerender(<AdvisorSessionAction {...props} />)
+
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain(en.sessionAuxiliaryModel)
+    expect(dialog.textContent).toContain('deepseek/deepseek-chat')
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'auxiliary' } })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
+    expect(screen.queryByLabelText(en.sessionEffort)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.sessionUseAuxiliary }))
+    await waitFor(() => expect(rpc.calls).toHaveLength(2))
+    expect(rpc.last()).toEqual({
+      channel: '/api',
+      method: 'advisor/setSessionModel',
+      args: { sessionId: 'sess-1', selection: { mode: 'auxiliary' } },
+    })
+    rpc.settle(ok({
+      snapshot: {
+        ...auxiliary.snapshot,
+        modelOverrideMode: 'auxiliary' as const,
+        modelSource: 'session' as const,
+      },
+    }))
+    await settled({ controller })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect(screen.getByRole('dialog').textContent).toContain(en.sessionSourceSession)
   })
 })

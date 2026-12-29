@@ -505,7 +505,7 @@ describe('integration — full advisor loop (spec §7)', () => {
   it('starts zero model calls without provider/model (explicit gate, S4)', async () => {
     // No config-level switch since 2026-09-26: the pairless entry resolves to
     // disabled-with-reason and the gate drops every delta.
-    const { ctx, adapter } = await composeHarness({}, [])
+    const { ctx, adapter } = await composeHarness({ modelMode: 'custom' }, [])
     const { agent } = makeFakeAgent('s1')
     ctx.emit('agent/created', { agent, source: 'startup' })
     const { session, log } = makeSession('s1')
@@ -941,7 +941,7 @@ describe('integration — compact / surface-replace reset the composed observer 
 
 describe('integration — /advisor recovery + S4 gate reporting wiring (QC fix wave 1)', () => {
   it('pairless-gate-blocked: status shows the S4 reason and /advisor on says no model call can start (qc3 I-1/I-2)', async () => {
-    const { ctx, adapter } = await composeHarness({}, [])
+    const { ctx, adapter } = await composeHarness({ modelMode: 'custom' }, [])
     const { agent } = makeFakeAgent('s1')
     ctx.emit('agent/created', { agent, source: 'startup' })
     const { session, log } = makeSession('s1')

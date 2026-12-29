@@ -16,13 +16,15 @@ Project-level rules for coding agents in this repository. This file is the
 `dsh-advisor` is a standalone TypeScript plugin bundle for dsh (DeepSeek
 Harness), porting the omp "advisor" subsystem: a **per-session reviewer
 model** that observes the primary transcript, reviews each stepped turn with
-an explicitly configured model (provider + model are required), and injects
+the official DSH auxiliary model by default (or an explicitly configured
+provider + model in custom mode), and injects
 severity-ranked advice (nit / concern / blocker) back into the session —
 without polluting or recursively reviewing itself. It is advisory only: it
 never approves or rejects the primary agent's actions.
 
 - Mounts into dsh as a **bundle** (`dsh.bundle.patch` → `cordis.patch.yml`)
-  inserting one plugin row (`id: advisor`) — no host patching, no
+  inserting one plugin row (`id: advisor`) plus the official auxiliary-model
+  preference row (`id: auxiliary-model-advisor`) — no host patching, no
   postinstall step.
 - Runtime: Node ^22.19 || >=24, pnpm 11.21+ (project stack: pnpm 11.21.0 in
   CI). Private `@deepseek-ai/*` packages are `peerDependencies` ONLY,

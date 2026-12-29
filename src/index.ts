@@ -59,6 +59,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-commands'
 import { resolveAdvisorConfig } from './config.js'
 import type { AdvisorConfig, ResolvedAdvisorConfig } from './config.js'
+import { bindAdvisorAuxiliarySlot, resolveAdvisorAuxiliary } from './auxiliary.js'
 import { installAdvisorSettings } from './settings.js'
 import { AdvisorConfigGateway, advisorSessionError, advisorTypertContribution } from './gateway.js'
 import type { AdvisorAdviceFace, AdvisorSessionGatewayFace, AdvisorSessionRpcResult, AdvisorSuggestionFace } from './gateway.js'
@@ -82,6 +83,7 @@ import {
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { AdvisorSessionOverrides, registerAdvisorCommands, summarizeSystemPrompt, ADVISOR_MODEL_VALIDATION_TIMEOUT_MS } from './commands.js'
 import type {
+  AdvisorAuxiliaryModelOutcome,
   AdvisorCommandController,
   AdvisorModelRoute,
   AdvisorResetModelOutcome,
@@ -282,6 +284,9 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     }
     return {
       enabled: false,
+      modelMode: raw?.modelMode === 'auxiliary' || raw?.modelMode === 'custom'
+        ? raw.modelMode
+        : (raw?.provider !== undefined || raw?.model !== undefined) ? 'custom' : 'auxiliary',
       systemPrompt: raw?.systemPrompt ?? '',
       immuneTurns: raw?.immuneTurns ?? 3,
       maxDeltaMessages: raw?.maxDeltaMessages ?? 60,
@@ -316,10 +321,16 @@ export function apply(ctx: Context, config: AdvisorConfig) {
    */
   const resolveSessionConfig = (sessionId: string): ResolvedAdvisorConfig => {
     const source = sourceConfig()
-    const pair = overrides.model(sessionId)
+    const override = overrides.model(sessionId)
+    if (override === undefined) return resolveAdvisorConfig(source)
+    if (override.modelSource === 'auxiliary') {
+      return resolveAdvisorConfig({ ...source, modelMode: 'auxiliary' })
+    }
     return resolveAdvisorConfig({
       ...source,
-      ...(pair === undefined ? {} : { provider: pair.provider, model: pair.model }),
+      modelMode: 'custom',
+      provider: override.provider,
+      model: override.model,
     })
   }
   /**
@@ -414,8 +425,12 @@ export function apply(ctx: Context, config: AdvisorConfig) {
    * effort-only pin changes the signature and rebuilds the runtime exactly
    * once.
    */
-  const effectiveReasoningEffort = (sessionId: string): string | undefined =>
-    overrides.model(sessionId)?.reasoningEffort ?? safeResolved().reasoningEffort
+  const effectiveReasoningEffort = (sessionId: string): string | undefined => {
+    if (safeEffective(sessionId).modelMode === 'auxiliary') return undefined
+    const pin = overrides.model(sessionId)
+    const pinned = pin !== undefined && pin.modelSource !== 'auxiliary' ? pin.reasoningEffort : undefined
+    return pinned ?? safeResolved().reasoningEffort
+  }
   // Spec §5.3 — model-validation teardown signal: fused into every in-flight
   // `/advisor model set` lookup, so owner teardown aborts them promptly; the
   // generation wipe (disposeAll, below) makes any completion that still
@@ -458,9 +473,28 @@ export function apply(ctx: Context, config: AdvisorConfig) {
   // app-root service the review calls use, and the prediction chain is fully
   // decoupled from the review runtimes (no shared state; a failing
   // prediction drops silently).
+  // Official auxiliary-model bridge (bound after the single-reviewer claim;
+  // every resolution reads the live shared auxiliary settings). The primary
+  // route is the owning conversation's current request-header model, used by
+  // the official `automatic` fallback when no shared auxiliary candidate fits.
+  let auxiliarySlot: ReturnType<typeof bindAdvisorAuxiliarySlot> | undefined
+  const primaryRouteFor = (sessionId: string) => async (): Promise<{ provider: string; model: string } | undefined> => {
+    const agent = ctx.agents.get(sessionId as SessionId)
+    const config = agent?.session?.requestHeader?.()?.config
+    if (config === undefined || config.provider.length === 0 || config.model.length === 0) return undefined
+    return { provider: config.provider, model: config.model }
+  }
+  const resolveAuxiliaryFor = (
+    sessionId: string,
+  ) => (signal?: AbortSignal): Promise<{ provider: string; model: string; reasoningEffort?: string }> => {
+    if (auxiliarySlot === undefined) return Promise.reject(new Error('advisor: official auxiliary model is not bound'))
+    return resolveAdvisorAuxiliary(auxiliarySlot, appRootLlm(), primaryRouteFor(sessionId), signal)
+  }
+
   const suggestions = new NextPromptManager({
     resolve: (sessionId) => effectiveConfig(sessionId),
     llm: () => appRootLlm(),
+    resolveAuxiliary: (sessionId, signal) => resolveAuxiliaryFor(sessionId)(signal),
     logger: ctx.logger('advisor'),
   })
   /**
@@ -492,6 +526,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     return [
       effectiveEnabled(sessionId) ? 1 : 0,
       effective.enabled ? 1 : 0,
+      effective.modelMode,
       effective.provider ?? '',
       effective.model ?? '',
       effective.systemPrompt,
@@ -540,8 +575,10 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     // reads, so an effort-only pin rebuilds exactly here.
     const globalResolved = safeResolved()
     runtime = new AdvisorRuntime({
-      provider: effective.provider!,
-      model: effective.model!,
+      modelSource: effective.modelMode,
+      provider: effective.provider,
+      model: effective.model,
+      resolveAuxiliary: effective.modelMode === 'auxiliary' ? resolveAuxiliaryFor(sessionId) : undefined,
       // The owning conversation's id (runtime keys are plain strings; the
       // request option is the host's branded SessionId). Providers that route
       // per conversation on a header need it on every advisor call.
@@ -555,7 +592,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       // smallest effort the resolved model declares.
       reasoningEffort: effectiveReasoningEffort(sessionId),
       llm: appRootLlm(),
-      onNote: (note: AdviceNote, usage) => {
+      onNote: (note: AdviceNote, usage, route) => {
         // Accepted notes only — the runtime's emission guard (T5) already
         // filtered suppressed ones. T6 routes the accepted note to the primary
         // agent (inject/steer); delivery throws stay contained in the runtime
@@ -576,8 +613,8 @@ export function apply(ctx: Context, config: AdvisorConfig) {
             severity: note.severity,
             deliveryId: deliveredId,
             channel,
-            provider: effective.provider!,
-            model: effective.model!,
+            provider: route.provider,
+            model: route.model,
             ...(usage === undefined
               ? {}
               : {
@@ -635,7 +672,8 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     }
     const after = effectiveConfig(sessionId)
     if (
-      after.provider === before.provider
+      after.modelMode === before.modelMode
+      && after.provider === before.provider
       && after.model === before.model
       && effectiveReasoningEffort(sessionId) === beforeEffort
     ) return
@@ -658,6 +696,9 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     ctx.logger('advisor').debug('non-reviewer instance — observer/runtime/commands skipped (single-reviewer guard)')
     return
   }
+  // The official auxiliary-model task binds for the reviewer fiber's lifetime;
+  // the row preference `auxiliary-model-advisor` supplies task-level overrides.
+  auxiliarySlot = bindAdvisorAuxiliarySlot(ctx)
   // qc1 W-4: release the claim when THIS (reviewer) fiber is disposed, so a
   // later re-apply/re-mount (plugin-row removal, composition reload, host hot
   // reload) can take over instead of leaving the advisor silently inert for
@@ -857,17 +898,22 @@ export function apply(ctx: Context, config: AdvisorConfig) {
   const sessionStatus = (sessionId: string): AdvisorSessionStatus => {
     const runtime = runtimes.get(sessionId)
     const effective = effectiveConfig(sessionId)
-    const pair = overrides.model(sessionId)
+    const pin = overrides.model(sessionId)
+    const auxiliary = effective.modelMode === 'auxiliary'
+    const provider = auxiliary ? runtime?.resolvedRoute?.provider : effective.provider
+    const model = auxiliary ? runtime?.resolvedRoute?.model : effective.model
     // Spec §5.3: the status reports the EFFECTIVE route, labeled by source.
     // The label is `session` only when the effective pair IS the session's
     // pin (a malformed global fails closed through safeFallback — provider/
     // model undefined — and a pinned session under it reports no pair, with
     // the reason carried by disabledReason).
-    const source = effective.provider === undefined || effective.model === undefined
-      ? undefined
-      : pair !== undefined && pair.provider === effective.provider && pair.model === effective.model
-        ? 'session'
-        : 'global'
+    const source = auxiliary
+      ? (pin !== undefined ? 'session' as const : 'global' as const)
+      : effective.provider === undefined || effective.model === undefined
+        ? undefined
+        : pin !== undefined && pin.modelSource !== 'auxiliary' && pin.provider === effective.provider && pin.model === effective.model
+          ? 'session'
+          : 'global'
     // GitHub issue #142: the live runtime's recorded effort outcome — absent
     // when there is no runtime (the surface never invents a value), `pending`
     // when it has not resolved yet.
@@ -877,6 +923,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     // no rebuild input (the runtime is correctly reused), so only this label
     // may move.
     const recordedEffort = runtime?.reasoningEffortResolution
+    const pinnedEffort = pin !== undefined && pin.modelSource !== 'auxiliary' ? pin.reasoningEffort : undefined
     const reasoningEffort = runtime === undefined
       ? undefined
       : recordedEffort === undefined
@@ -885,13 +932,14 @@ export function apply(ctx: Context, config: AdvisorConfig) {
           ? recordedEffort
           : {
               ...recordedEffort,
-              origin: pair?.reasoningEffort === undefined ? ('global' as const) : ('session' as const),
+              origin: pinnedEffort === undefined ? ('global' as const) : ('session' as const),
             }
     return {
       enabled: effective.enabled,
       ...(effective.disabledReason === undefined ? {} : { disabledReason: effective.disabledReason }),
-      provider: effective.provider,
-      model: effective.model,
+      modelMode: effective.modelMode,
+      provider,
+      model,
       ...(source === undefined ? {} : { modelSource: source }),
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       runtimeStatus: runtime?.status() ?? 'disabled',
@@ -954,14 +1002,23 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     // (effectiveConfig) supplies the pair, the session pin supplies the label.
     getModelRoute(sessionId: string): AdvisorModelRoute {
       const effective = effectiveConfig(sessionId)
-      const pair = overrides.model(sessionId)
-      const source = pair !== undefined && pair.provider === effective.provider && pair.model === effective.model
+      const pin = overrides.model(sessionId)
+      if (effective.modelMode === 'auxiliary') {
+        const resolved = runtimes.get(sessionId)?.resolvedRoute
+        return {
+          modelMode: 'auxiliary',
+          ...(resolved === undefined ? {} : { provider: resolved.provider, model: resolved.model }),
+          source: pin !== undefined ? 'session' : 'global',
+        }
+      }
+      const source = pin !== undefined && pin.modelSource !== 'auxiliary' && pin.provider === effective.provider && pin.model === effective.model
         ? 'session'
         : 'global'
       // GitHub issue #142: the pin's effort is a session fact — present only
       // while this session is the one carrying the pin.
-      const reasoningEffort = source === 'session' ? pair?.reasoningEffort : undefined
+      const reasoningEffort = source === 'session' && pin !== undefined && pin.modelSource !== 'auxiliary' ? pin.reasoningEffort : undefined
       return {
+        modelMode: 'custom',
         provider: effective.provider,
         model: effective.model,
         source,
@@ -1088,6 +1145,17 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       applyRouteChange(sessionId, before, beforeEffort, sessionLength)
       return { kind: 'reset', status: sessionStatus(sessionId) }
     },
+    setAuxiliaryModel(sessionId: string, sessionLength?: number) {
+      overrides.beginModelGeneration(sessionId)
+      const before = effectiveConfig(sessionId)
+      const beforeEffort = effectiveReasoningEffort(sessionId)
+      if (overrides.model(sessionId)?.modelSource === 'auxiliary') {
+        return { kind: 'unchanged' as const, status: sessionStatus(sessionId) }
+      }
+      overrides.setAuxiliaryModel(sessionId)
+      applyRouteChange(sessionId, before, beforeEffort, sessionLength)
+      return { kind: 'committed' as const, status: sessionStatus(sessionId) }
+    },
     // T2 (plan dsh-advisor-tui-client-n8): the composed-config readback.
     // Session-less BY DESIGN — reads `safeResolved()` (the live entry config
     // with the hard gate applied), the SAME bridge source the web card reads
@@ -1104,6 +1172,7 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       return {
         enabled: resolved.enabled,
         ...(resolved.disabledReason === undefined ? {} : { disabledReason: resolved.disabledReason }),
+        modelMode: resolved.modelMode,
         provider: resolved.provider,
         model: resolved.model,
         immuneTurns: resolved.immuneTurns,
@@ -1179,20 +1248,24 @@ export function apply(ctx: Context, config: AdvisorConfig) {
     const effective = status.provider !== undefined && status.model !== undefined
       ? { provider: status.provider, model: status.model }
       : undefined
-    // The pin, when present, always IS the effective route (atomic override),
-    // so `modelSource === 'session'` marks a pinned `modelOverride`. A pin
-    // equal to the global default still reports `session` — the explicit pin
-    // is protected from later default edits.
-    const pinned = status.modelSource === 'session' ? effective : undefined
+    const pin = overrides.model(sessionId)
+    const pinned = pin !== undefined && pin.modelSource !== 'auxiliary'
+      ? { provider: pin.provider, model: pin.model }
+      : undefined
+    const pinnedMode = pin === undefined
+      ? undefined
+      : pin.modelSource === 'auxiliary' ? 'auxiliary' as const : 'custom' as const
     // GitHub issue #142: the pinned effort is a session fact read from the
     // override record (the status carries the RESOLVED state, not the pin).
-    const pinnedEffort = pinned === undefined ? undefined : overrides.model(sessionId)?.reasoningEffort
+    const pinnedEffort = pin !== undefined && pin.modelSource !== 'auxiliary' ? pin.reasoningEffort : undefined
     return {
       snapshot: {
         sessionId,
         enabled: status.enabled,
         lifetime: 'live-session',
         ...(pinned === undefined ? {} : { modelOverride: pinned }),
+        ...(pinnedMode === undefined ? {} : { modelOverrideMode: pinnedMode }),
+        ...(status.modelMode === undefined ? {} : { modelMode: status.modelMode }),
         ...(status.modelSource === undefined ? {} : { modelSource: status.modelSource }),
         ...(effective === undefined ? {} : { effectiveModel: effective }),
         ...(pinnedEffort === undefined ? {} : { reasoningEffortOverride: pinnedEffort }),
@@ -1222,6 +1295,8 @@ export function apply(ctx: Context, config: AdvisorConfig) {
   }
   const mapResetOutcome = (sessionId: string, outcome: AdvisorResetModelOutcome): AdvisorSessionRpcResult =>
     outcome.kind === 'reset' ? snapshotOfStatus(sessionId, outcome.status) : snapshotOfStatus(sessionId, sessionStatus(sessionId))
+  const mapAuxiliaryOutcome = (sessionId: string, outcome: AdvisorAuxiliaryModelOutcome): AdvisorSessionRpcResult =>
+    snapshotOfStatus(sessionId, outcome.status)
   const sessionControlFace: AdvisorSessionGatewayFace = {
     getSession(sessionId) {
       const unknown = sessionLiveError(sessionId)
@@ -1250,6 +1325,13 @@ export function apply(ctx: Context, config: AdvisorConfig) {
       // reports the inheriting (possibly gate-blocked) state, matching the
       // command face's truthfulness.
       return mapResetOutcome(sessionId, controller.resetModel(sessionId, agent.session.seq))
+    },
+    setSessionAuxiliary(sessionId) {
+      const unknown = sessionLiveError(sessionId)
+      if (unknown !== undefined) return unknown
+      const agent = ctx.agents.get(sessionId as SessionId)
+      if (agent === undefined) return sessionLiveError(sessionId)!
+      return mapAuxiliaryOutcome(sessionId, controller.setAuxiliaryModel(sessionId, agent.session.seq))
     },
   }
   sessionControl = sessionControlFace

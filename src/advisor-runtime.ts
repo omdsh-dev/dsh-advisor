@@ -148,10 +148,14 @@ export interface AdvisorRuntimeLogger {
 
 /** Options for one per-session {@link AdvisorRuntime}. */
 export interface AdvisorRuntimeOptions {
-  /** Resolved provider route (the explicit gate guarantees it when enabled). */
-  readonly provider: string
-  /** Resolved model id (the explicit gate guarantees it when enabled). */
-  readonly model: string
+  /** 'auxiliary' resolves each call through the official auxiliary model; 'custom' uses the explicit pair (default). */
+  readonly modelSource?: 'auxiliary' | 'custom'
+  /** Resolved provider route (custom mode; the explicit gate guarantees it when enabled). */
+  readonly provider?: string
+  /** Resolved model id (custom mode; the explicit gate guarantees it when enabled). */
+  readonly model?: string
+  /** Auxiliary-mode route resolver (official auxiliary-model service + prepareCall); required for modelSource 'auxiliary'. */
+  readonly resolveAuxiliary?: (signal?: AbortSignal) => Promise<{ provider: string; model: string; reasoningEffort?: string }>
   /**
    * Owning conversation's session id. Every advisor request carries it so
    * provider-level routing headers keyed on the conversation are emitted
@@ -213,7 +217,7 @@ export interface AdvisorRuntimeOptions {
    * Invoked once per extracted note that passes the T5 emission guard
    * (accepted = delivered to T6; suppressed notes are dropped silently).
    */
-  readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined) => void
+  readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined, route: { readonly provider: string; readonly model: string }) => void
   readonly logger?: AdvisorRuntimeLogger
 }
 
@@ -408,6 +412,8 @@ function classifyFailure(failure: LlmFailure): FailureClass {
     || failure.code === 'MODEL_UNSUPPORTED'
     || failure.code === 'CLIENT_UPGRADE_REQUIRED'
     || failure.code === 'CONTENT_REFUSED'
+    || failure.code === 'AUXILIARY_MODEL_UNAVAILABLE'
+    || failure.code === 'UNSUPPORTED_REASONING_EFFORT'
   ) {
     return 'permanent'
   }
@@ -495,8 +501,12 @@ type CallResult =
  * fire-and-forget — the primary loop is never parked.
  */
 export class AdvisorRuntime {
+  private readonly modelSource: 'auxiliary' | 'custom'
   private readonly provider: string
   private readonly model: string
+  private readonly resolveAuxiliary: ((signal?: AbortSignal) => Promise<{ provider: string; model: string; reasoningEffort?: string }>) | undefined
+  /** Last route resolved through the official auxiliary model (null until the first call). */
+  private lastAuxiliaryRoute: { readonly provider: string; readonly model: string } | undefined
   /** Owning conversation's session id; see {@link AdvisorRuntimeOptions.sessionId}. */
   private readonly sessionId: SessionId
   private readonly systemPrompt: string
@@ -510,7 +520,7 @@ export class AdvisorRuntime {
   private readonly maxQueued: number
   private readonly llm: AdvisorLlm
   private readonly guard: EmissionGuard
-  private readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined) => void
+  private readonly onNote: (note: AdviceNote, usage: TokenUsage | undefined, route: { readonly provider: string; readonly model: string }) => void
   private readonly logger: AdvisorRuntimeLogger
   private readonly controller = new AbortController()
   /**
@@ -578,8 +588,10 @@ export class AdvisorRuntime {
   }
 
   constructor(options: AdvisorRuntimeOptions) {
-    this.provider = options.provider
-    this.model = options.model
+    this.modelSource = options.modelSource ?? 'custom'
+    this.provider = options.provider ?? ''
+    this.model = options.model ?? ''
+    this.resolveAuxiliary = options.resolveAuxiliary
     this.sessionId = options.sessionId
     this.systemPrompt = options.systemPrompt
     this.proseFallback = options.proseFallback ?? false
@@ -652,6 +664,12 @@ export class AdvisorRuntime {
    */
   get reasoningEffortResolution(): AdvisorReasoningEffortState | undefined {
     return this.reasoningEffortResolved
+  }
+
+  /** Last resolved reviewer route (static custom pair, or the last auxiliary resolution). */
+  get resolvedRoute(): { readonly provider: string; readonly model: string } | undefined {
+    if (this.modelSource === 'auxiliary') return this.lastAuxiliaryRoute
+    return this.provider === '' || this.model === '' ? undefined : { provider: this.provider, model: this.model }
   }
 
   /**
@@ -866,6 +884,8 @@ export class AdvisorRuntime {
     let text = ''
     let finish: FinishReason | undefined
     let usage: TokenUsage | undefined
+    let provider = this.provider
+    let model = this.model
     // Call-level deadline (dsh-timeout): fuses the runtime's dispose signal
     // with a whole-call timer. The fused signal is passed to the provider
     // (AbortSignal honored) AND raced per chunk below, so a hung stream cannot
@@ -883,8 +903,27 @@ export class AdvisorRuntime {
       // adapter capability lookup that honors cancellation aborts with the
       // call instead of wedging the drain ahead of the deadline-guarded
       // stream loop.
-      const reasoningEffort = await this.resolveReasoningEffort(deadlineSignal)
-      const stream = this.llm.stream(this.buildOptions(delta, deadlineSignal, reasoningEffort))
+      let reasoningEffort: ReasoningEffortId | undefined
+      if (this.modelSource === 'auxiliary') {
+        if (this.resolveAuxiliary === undefined) {
+          return {
+            kind: 'failure',
+            failure: { message: 'advisor: no auxiliary model resolver is configured', code: 'AUXILIARY_MODEL_UNAVAILABLE' },
+          }
+        }
+        const resolved = await this.resolveAuxiliary(deadlineSignal)
+        provider = resolved.provider
+        model = resolved.model
+        reasoningEffort = resolved.reasoningEffort as ReasoningEffortId | undefined
+        this.lastAuxiliaryRoute = { provider, model }
+        this.reasoningEffortResolved = {
+          source: 'auxiliary',
+          ...(reasoningEffort === undefined ? {} : { effective: reasoningEffort }),
+        }
+      } else {
+        reasoningEffort = await this.resolveReasoningEffort(deadlineSignal)
+      }
+      const stream = this.llm.stream(this.buildOptions(delta, deadlineSignal, provider, model, reasoningEffort))
       const iterator = stream[Symbol.asyncIterator]()
       for (;;) {
         const next = await raceIteratorNext(iterator, deadlineSignal)
@@ -970,7 +1009,7 @@ export class AdvisorRuntime {
         // onNote, so a throwing delivery seam cannot lose the activity
         // record) — surfaced by `/advisor status` as "last activity".
         this.lastActivityAt = Date.now()
-        this.onNote(note, usage)
+        this.onNote(note, usage, { provider, model })
       } else {
         this.logger.debug('advisor: note suppressed by emission guard', {
           note: note.note,
@@ -1032,10 +1071,16 @@ export class AdvisorRuntime {
     )
   }
 
-  private buildOptions(delta: Delta, signal: AbortSignal, reasoningEffort: ReasoningEffortId | undefined): GenerateOptions {
+  private buildOptions(
+    delta: Delta,
+    signal: AbortSignal,
+    provider: string,
+    model: string,
+    reasoningEffort: ReasoningEffortId | undefined,
+  ): GenerateOptions {
     return {
-      provider: this.provider,
-      model: this.model,
+      provider,
+      model,
       system: this.systemPrompt,
       // The conversation this review belongs to. Providers that route per
       // conversation on a request header — OpenCode Go's `x-opencode-session`

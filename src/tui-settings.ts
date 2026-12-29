@@ -150,12 +150,27 @@ export const ADVISOR_TUI_SETTINGS_SECTION: TuiSettingsSection = {
   },
   fields: [
     {
+      path: ['modelMode'],
+      kind: 'select',
+      label: 'Model source',
+      descriptions: { zh: '模型来源', en: 'Model source' },
+      options: [
+        { value: 'auxiliary', label: 'Official auxiliary model', descriptions: { zh: '官方辅助模型', en: 'Official auxiliary model' } },
+        { value: 'custom', label: 'Custom model', descriptions: { zh: '自定义模型', en: 'Custom model' } },
+      ],
+      hint: 'Default: the official auxiliary model. Custom uses the provider and model below.',
+      hintDescriptions: {
+        zh: '默认使用官方辅助模型；自定义模型使用下方的 Provider 与 Model。',
+        en: 'Default: the official auxiliary model. Custom uses the provider and model below.',
+      },
+    },
+    {
       path: ['provider'],
       kind: 'text',
       label: 'Provider',
       descriptions: { zh: 'Provider', en: 'Provider' },
-      hint: 'Provider route; required (non-empty).',
-      hintDescriptions: { zh: 'Provider 路由；必须非空。', en: 'Provider route; required (non-empty).' },
+      hint: 'Custom model only: provider route; required (non-empty) when custom is selected.',
+      hintDescriptions: { zh: '仅自定义模型：Provider 路由；选择自定义模型时必须非空。', en: 'Custom model only: provider route; required (non-empty) when custom is selected.' },
       placeholder: 'e.g. deepseek-official',
     },
     {
@@ -163,8 +178,8 @@ export const ADVISOR_TUI_SETTINGS_SECTION: TuiSettingsSection = {
       kind: 'text',
       label: 'Model',
       descriptions: { zh: 'Model', en: 'Model' },
-      hint: 'Model id; required (non-empty).',
-      hintDescriptions: { zh: '模型 ID；必须非空。', en: 'Model id; required (non-empty).' },
+      hint: 'Custom model only: model id; required (non-empty) when custom is selected.',
+      hintDescriptions: { zh: '仅自定义模型：模型 ID；选择自定义模型时必须非空。', en: 'Custom model only: model id; required (non-empty) when custom is selected.' },
       placeholder: 'e.g. deepseek-flash',
     },
     {
@@ -222,10 +237,10 @@ export const ADVISOR_TUI_SETTINGS_SECTION: TuiSettingsSection = {
       kind: 'text',
       label: 'Thinking effort',
       descriptions: { zh: '思考权重', en: 'Thinking effort' },
-      hint: 'Leave empty for automatic — the smallest thinking effort the selected model declares; values are the effort ids that model’s adapter declares.',
+      hint: 'Custom model only: leave empty for automatic — the smallest thinking effort the selected model declares. The official auxiliary model uses its shared thinking effort.',
       hintDescriptions: {
-        zh: '留空为自动——所选模型声明的最小思考权重；取值为该模型适配器声明的 effort id。',
-        en: 'Leave empty for automatic — the smallest thinking effort the selected model declares; values are the effort ids that model’s adapter declares.',
+        zh: '仅自定义模型：留空为自动——所选模型声明的最小思考权重；官方辅助模型使用其共享思考权重。',
+        en: 'Custom model only: leave empty for automatic — the smallest thinking effort the selected model declares. The official auxiliary model uses its shared thinking effort.',
       },
     },
   ],

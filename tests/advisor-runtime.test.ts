@@ -1803,3 +1803,77 @@ describe('AdvisorRuntime — token accounting', () => {
     })
   })
 })
+
+// ---------------------------------------------------------------------------
+// Official auxiliary model mode (2026-12-29)
+// ---------------------------------------------------------------------------
+
+describe('AdvisorRuntime in official auxiliary model mode', () => {
+  const makeAuxRuntime = (
+    llm: AdvisorLlm,
+    resolveAuxiliary: NonNullable<AdvisorRuntimeOptions['resolveAuxiliary']>,
+    onNote: AdvisorRuntimeOptions['onNote'] = () => {},
+  ): AdvisorRuntime => new AdvisorRuntime({
+    modelSource: 'auxiliary',
+    sessionId: 'sess-aux' as SessionId,
+    systemPrompt: TEST_SYSTEM_PROMPT,
+    resolveAuxiliary,
+    llm,
+    onNote,
+    retryBackoffMs: 0,
+    logger: { debug: () => {}, warn: () => {} },
+  })
+
+  it('resolves the route on every call and applies the auxiliary effort', async () => {
+    const llm = new FakeLlm([
+      { chunks: textReply('{"note":"first","severity":"nit"}') },
+      { chunks: textReply('{"note":"second","severity":"concern"}') },
+    ])
+    const routes: Array<{ signal?: AbortSignal }> = []
+    const notes: Array<{ note: AdviceNote; route: { provider: string; model: string } }> = []
+    const runtime = makeAuxRuntime(llm, async (signal) => {
+      routes.push({ signal })
+      return routes.length === 1
+        ? { provider: 'aux-p', model: 'aux-m1', reasoningEffort: 'low' }
+        : { provider: 'aux-p', model: 'aux-m2' }
+    }, (note, _usage, route) => { notes.push({ note, route }) })
+
+    runtime.enqueue(delta('one'))
+    await runtime.waitForDrain()
+    expect(runtime.reasoningEffortResolution).toEqual({ source: 'auxiliary', effective: 'low' })
+    expect(runtime.resolvedRoute).toEqual({ provider: 'aux-p', model: 'aux-m1' })
+
+    runtime.enqueue(delta('two'))
+    await runtime.waitForDrain()
+
+    expect(routes).toHaveLength(2)
+    expect(routes[0]?.signal).toBeInstanceOf(AbortSignal)
+    expect(llm.calls).toHaveLength(2)
+    expect(llm.calls[0]).toMatchObject({
+      provider: 'aux-p', model: 'aux-m1', reasoningEffort: 'low', sessionId: 'sess-aux',
+    })
+    expect(llm.calls[1]).toMatchObject({ provider: 'aux-p', model: 'aux-m2', sessionId: 'sess-aux' })
+    expect(llm.calls[1]!.reasoningEffort).toBeUndefined()
+    expect(notes.map(entry => entry.route)).toEqual([
+      { provider: 'aux-p', model: 'aux-m1' },
+      { provider: 'aux-p', model: 'aux-m2' },
+    ])
+    expect(runtime.resolvedRoute).toEqual({ provider: 'aux-p', model: 'aux-m2' })
+    expect(runtime.reasoningEffortResolution).toEqual({ source: 'auxiliary' })
+  })
+
+  it('halts on AUXILIARY_MODEL_UNAVAILABLE and never streams', async () => {
+    const llm = new FakeLlm([])
+    const runtime = makeAuxRuntime(llm, async () => {
+      const error = new Error('Select a primary model or set an auxiliary model.') as Error & { code: string }
+      error.code = 'AUXILIARY_MODEL_UNAVAILABLE'
+      throw error
+    })
+
+    runtime.enqueue(delta('one'))
+    await runtime.waitForDrain()
+
+    expect(llm.calls).toHaveLength(0)
+    expect(runtime.status()).toBe('halted')
+  })
+})

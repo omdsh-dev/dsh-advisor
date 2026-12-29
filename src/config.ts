@@ -49,8 +49,18 @@ import {
   MIN_NEXT_PROMPT_MAX_CHARS,
 } from './text-limit.js'
 
+/** Where the advisor reviewer model comes from: the official auxiliary model or an explicit pair. */
+export type AdvisorModelMode = 'auxiliary' | 'custom'
+
 /** Raw plugin row config after Loader defaults — spec §5.1. */
 export interface AdvisorConfig {
+  /**
+   * Model source (2026-12-29): 'auxiliary' follows the official DSH auxiliary
+   * model; 'custom' uses the explicit provider/model pair. Absent = infer
+   * 'custom' when a complete pair is stored (backward compatible), else
+   * 'auxiliary' (the new default).
+   */
+  readonly modelMode?: AdvisorModelMode
   /** Provider route; REQUIRED (non-empty) for the advisor to run. */
   readonly provider?: string
   /** Model id; REQUIRED (non-empty) for the advisor to run. */
@@ -143,6 +153,8 @@ export interface ResolvedAdvisorConfig {
    * to false downstream, `src/index.ts` `safeEffective`).
    */
   readonly enabled: boolean
+  /** Resolved model source — always plain-valued after resolve (absent raw infers). */
+  readonly modelMode: AdvisorModelMode
   readonly provider?: string
   readonly model?: string
   readonly systemPrompt: string
@@ -182,6 +194,7 @@ export interface ResolvedAdvisorConfig {
  * — same pattern as `resolveSessionTitleLlmConfig` in the dsh repo.
  */
 const CONFIG_KEYS: ReadonlySet<string> = new Set([
+  'modelMode',
   'provider',
   'model',
   'systemPrompt',
@@ -243,6 +256,7 @@ const LEGACY_KEYS: ReadonlySet<string> = new Set([
  * exported contracts plain-valued.
  */
 export const Config = z.object({
+  modelMode: z.union(['auxiliary', 'custom']).volatile(),
   provider: z.string().volatile(),
   model: z.string().volatile(),
   systemPrompt: z.string().default('').volatile(),
@@ -296,6 +310,7 @@ function isNonEmptyString(value: string | undefined): value is string {
  * Loader).
  */
 export interface VolatileAdvisorConfig {
+  readonly modelMode?: unknown
   readonly provider?: unknown
   readonly model?: unknown
   readonly systemPrompt: unknown
@@ -364,10 +379,11 @@ export function unwrapAdvisorConfig(raw: VolatileAdvisorConfig): AdvisorConfig {
   // The raw side is loose on purpose: the schema-removed `enabled` and
   // `maxTokens` are not VolatileAdvisorConfig members but can arrive on any
   // plain entry — the cast widens only to let the destructure strip them.
-  const { enabled, provider, model, systemPrompt, immuneTurns, maxDeltaMessages, proseFallback, reasoningEffort, nextPrompt, nextPromptMaxChars, noteMaxChars, defaultEnabled, maxTokens, ...rest } =
+  const { enabled, modelMode, provider, model, systemPrompt, immuneTurns, maxDeltaMessages, proseFallback, reasoningEffort, nextPrompt, nextPromptMaxChars, noteMaxChars, defaultEnabled, maxTokens, ...rest } =
     raw as VolatileAdvisorConfig & { readonly enabled?: unknown; readonly maxTokens?: unknown }
   return {
     ...rest,
+    modelMode: unwrapReference<AdvisorModelMode | undefined>(modelMode) ?? undefined,
     provider: unwrapReference<string | undefined>(provider) ?? undefined,
     model: unwrapReference<string | undefined>(model) ?? undefined,
     systemPrompt: unwrapReference<string>(systemPrompt),
@@ -412,12 +428,31 @@ export function resolveAdvisorConfig(raw: unknown): ResolvedAdvisorConfig {
   // Config(raw) resolves each `.volatile()` field to its reference; unwrap
   // into the plain contract the gate (and every consumer) reads.
   const normalized = unwrapAdvisorConfig(Config(raw))
+  // A stored legacy pair (even a cleared ''/partial one) declares custom
+  // intent; only a config with neither key at all takes the new auxiliary
+  // default.
+  const hasCustomIntent = normalized.provider !== undefined || normalized.model !== undefined
+  const modelMode: AdvisorModelMode = normalized.modelMode === 'auxiliary' || normalized.modelMode === 'custom'
+    ? normalized.modelMode
+    : hasCustomIntent ? 'custom' : 'auxiliary'
+  if (modelMode === 'auxiliary') {
+    return {
+      ...normalized,
+      modelMode,
+      enabled: true,
+      nextPrompt: normalized.nextPrompt ?? true,
+      nextPromptMaxChars: normalized.nextPromptMaxChars ?? DEFAULT_NEXT_PROMPT_MAX_CHARS,
+      noteMaxChars: normalized.noteMaxChars ?? DEFAULT_ADVISOR_NOTE_MAX_CHARS,
+      defaultEnabled: normalized.defaultEnabled ?? true,
+    }
+  }
   const missing: string[] = []
   if (!isNonEmptyString(normalized.provider)) missing.push('provider')
   if (!isNonEmptyString(normalized.model)) missing.push('model')
   if (missing.length === 0) {
     return {
       ...normalized,
+      modelMode,
       enabled: true,
       nextPrompt: normalized.nextPrompt ?? true,
       // GitHub issue #155: both bounds are plain numbers on EVERY resolver
@@ -440,6 +475,7 @@ export function resolveAdvisorConfig(raw: unknown): ResolvedAdvisorConfig {
   // `defaultEnabled` (issue #124) on this disabled-with-reason arm.
   return {
     ...normalized,
+    modelMode,
     enabled: false,
     nextPrompt: normalized.nextPrompt ?? true,
     nextPromptMaxChars: normalized.nextPromptMaxChars ?? DEFAULT_NEXT_PROMPT_MAX_CHARS,

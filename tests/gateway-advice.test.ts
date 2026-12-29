@@ -31,6 +31,7 @@ function entryConfig(overrides: Partial<AdvisorConfig> = {}): AdvisorConfig {
 /** The session-scoped effective-config shape the wiring's factory receives. */
 const effective = (overrides: Partial<ResolvedAdvisorConfig> = {}): ResolvedAdvisorConfig => ({
   enabled: true,
+  modelMode: 'custom',
   provider: 'deepseek',
   model: 'deepseek-chat',
   systemPrompt: '',

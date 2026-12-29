@@ -54,7 +54,7 @@ import type { AdvisorSettingsBridge } from './settings.js'
 import { parseModelPair } from './commands.js'
 import type { AdvisorModelSource, AdvisorReasoningEffortState } from './commands.js'
 import { resolveAdvisorConfig } from './config.js'
-import type { AdvisorConfig, ResolvedAdvisorConfig } from './config.js'
+import type { AdvisorConfig, AdvisorModelMode, ResolvedAdvisorConfig } from './config.js'
 import {
   coerceTextBound,
   DEFAULT_ADVISOR_NOTE_MAX_CHARS,
@@ -104,6 +104,10 @@ export interface AdvisorSessionSnapshotWire {
   /** Live-session lifetime marker (spec §5.3 — the snapshot is never durable). */
   readonly lifetime: 'live-session'
   readonly modelOverride?: AdvisorPairWire
+  /** The session model override mode: auxiliary (official) or custom (pair below). */
+  readonly modelOverrideMode?: AdvisorModelMode
+  /** The effective model mode for this session. */
+  readonly modelMode?: AdvisorModelMode
   readonly modelSource?: AdvisorModelSource
   readonly effectiveModel?: AdvisorPairWire
   readonly reasoningEffortOverride?: string
@@ -275,6 +279,8 @@ export interface AdvisorSessionGatewayFace {
   ): Promise<AdvisorSessionRpcResult>
   /** Drop the pin and re-inherit (selection: null); never touches the enable override. */
   resetSessionModel(sessionId: string): AdvisorSessionRpcResult
+  /** Make the official auxiliary model this session's reviewer model. */
+  setSessionAuxiliary(sessionId: string): AdvisorSessionRpcResult
 }
 
 // ---------------------------------------------------------------------------
@@ -508,15 +514,21 @@ export class AdvisorConfigGateway extends TypertRemoteService {
     }
     // Reset arm: the wire selection is null (JSON has no undefined).
     if (selection === null) return face.resetSessionModel(sessionId)
+    // Auxiliary arm: the official auxiliary model as a session-only override
+    // (no pair validation — the official service resolves the route per call).
+    const record = typeof selection === 'object' && selection !== null
+      ? (selection as { mode?: unknown; provider?: unknown; model?: unknown; reasoningEffort?: unknown })
+      : {}
+    if (record.mode === 'auxiliary') return face.setSessionAuxiliary(sessionId)
+    if (record.mode !== undefined && record.mode !== 'custom') {
+      return advisorSessionError('advisor/rejected', 'advisor: selection mode must be "auxiliary" or "custom"')
+    }
     // Set arm: validate the atomic pair (+ optional effort) shape BEFORE
     // touching the controller (a malformed selection must not allocate a
     // generation). Non-object and extra-field shapes read as absent keys → the
     // same incomplete-pair rejection the command face reports; `reasoningEffort`
     // must be a non-empty string when present (GitHub issue #142).
-    const pair = typeof selection === 'object' && selection !== null
-      ? (selection as { provider?: unknown; model?: unknown; reasoningEffort?: unknown })
-      : {}
-    const validated = parseModelPair(pair.provider, pair.model, pair.reasoningEffort)
+    const validated = parseModelPair(record.provider, record.model, record.reasoningEffort)
     if (!validated.ok) return advisorSessionError('advisor/rejected', `advisor: ${validated.reason}`)
     return face.setSessionModel(sessionId, validated.provider, validated.model, validated.reasoningEffort)
   }
@@ -748,6 +760,9 @@ export class AdvisorConfigGateway extends TypertRemoteService {
       }
       config = {
         enabled: false,
+        modelMode: raw?.modelMode === 'auxiliary' || raw?.modelMode === 'custom'
+          ? raw.modelMode
+          : (raw?.provider !== undefined || raw?.model !== undefined) ? 'custom' : 'auxiliary',
         systemPrompt: raw?.systemPrompt ?? '',
         immuneTurns: raw?.immuneTurns ?? 3,
         maxDeltaMessages: raw?.maxDeltaMessages ?? 60,
@@ -788,6 +803,7 @@ export class AdvisorConfigGateway extends TypertRemoteService {
     // (budget removed).
     const wire: Record<string, unknown> = {
       enabled: config.enabled,
+      modelMode: config.modelMode,
       systemPrompt: config.systemPrompt,
       immuneTurns: config.immuneTurns,
       maxDeltaMessages: config.maxDeltaMessages,

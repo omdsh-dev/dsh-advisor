@@ -39,6 +39,7 @@
 import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AdvisorRuntimeStatus, AdvisorUsageTotals } from './advisor-runtime.js'
+import type { AdvisorModelMode } from './config.js'
 
 // ---------------------------------------------------------------------------
 // Command parse
@@ -62,6 +63,7 @@ export type AdvisorCommand =
 export type AdvisorModelCommand =
   | { readonly kind: 'show' }
   | { readonly kind: 'set'; readonly args: string }
+  | { readonly kind: 'auxiliary' }
   | { readonly kind: 'reset' }
   | { readonly kind: 'usage' }
 
@@ -74,6 +76,7 @@ export function parseAdvisorModelCommand(rawInput: string): AdvisorModelCommand 
   const argument = rawInput.trim()
   if (argument === '') return { kind: 'show' }
   if (argument === 'reset') return { kind: 'reset' }
+  if (argument === 'auxiliary') return { kind: 'auxiliary' }
   if (argument === 'set' || argument.startsWith('set ') || argument.startsWith('set\t')) {
     return { kind: 'set', args: argument.slice('set'.length).trim() }
   }
@@ -210,6 +213,14 @@ export interface AdvisorModelPair {
 }
 
 /**
+ * The runtime-only session model override: an explicit custom pair, or the
+ * official auxiliary model chosen for this session only.
+ */
+export type AdvisorSessionModelOverride =
+  | ({ readonly modelSource?: 'custom' } & AdvisorModelPair)
+  | { readonly modelSource: 'auxiliary' }
+
+/**
  * Where a session's effective reviewer route comes from (spec §5.3):
  * `session` = a pinned `AdvisorModelPair`, `global` = the composed global
  * advisor pair.
@@ -240,7 +251,7 @@ export type AdvisorModelSource = 'session' | 'global'
  */
 export class AdvisorSessionOverrides {
   private readonly enables = new Map<string, boolean>()
-  private readonly models = new Map<string, AdvisorModelPair>()
+  private readonly models = new Map<string, AdvisorSessionModelOverride>()
   private readonly generations = new Map<string, number>()
 
   /**
@@ -257,13 +268,18 @@ export class AdvisorSessionOverrides {
   }
 
   /** The session's pinned model pair, or `undefined` when it inherits. */
-  model(sessionId: string): AdvisorModelPair | undefined {
+  model(sessionId: string): AdvisorSessionModelOverride | undefined {
     return this.models.get(sessionId)
   }
 
   /** Commit the (already validated) atomic pair for one session. */
   setModel(sessionId: string, pair: AdvisorModelPair): void {
     this.models.set(sessionId, pair)
+  }
+
+  /** Commit the official auxiliary model as this session's reviewer model. */
+  setAuxiliaryModel(sessionId: string): void {
+    this.models.set(sessionId, { modelSource: 'auxiliary' })
   }
 
   /**
@@ -342,6 +358,7 @@ export type ReasoningEffortSource =
   | 'fallback-undeclared'
   | 'auto'
   | 'none'
+  | 'auxiliary'
   | 'pending'
 
 /**
@@ -375,9 +392,11 @@ export interface AdvisorSessionStatus {
    * reason (spec §5.2).
    */
   readonly disabledReason?: string
-  /** Configured provider route (shown even while disabled — spec §5.2). */
+  /** The effective model mode (`auxiliary` = the official auxiliary model). */
+  readonly modelMode?: 'auxiliary' | 'custom'
+  /** Resolved provider route: the custom pair, or the last auxiliary resolution when known. */
   readonly provider?: string
-  /** Configured model id (shown even while disabled — spec §5.2). */
+  /** Resolved model id: the custom pair, or the last auxiliary resolution when known. */
   readonly model?: string
   /**
    * Where the reported route comes from (spec §5.3) — present iff
@@ -436,7 +455,11 @@ export function advisorStatusText(status: AdvisorSessionStatus): string {
   const lines: string[] = []
   lines.push(status.enabled ? 'Advisor: enabled' : 'Advisor: disabled')
   if (status.disabledReason !== undefined) lines.push(`Reason: ${status.disabledReason}`)
-  if (status.provider && status.model) {
+  if (status.modelMode === 'auxiliary') {
+    const source = status.modelSource === 'session' ? 'session override' : 'global default'
+    const resolved = status.provider && status.model ? ` — resolved ${status.provider}/${status.model}` : ''
+    lines.push(`Model: official auxiliary model (${source})${resolved}`)
+  } else if (status.provider && status.model) {
     // Spec §5.3: the status reports the EFFECTIVE route, labeled by source.
     const source = status.modelSource === 'session' ? 'session override' : 'global default'
     lines.push(`Model: ${status.provider}/${status.model} (${source})`)
@@ -471,6 +494,9 @@ export function advisorStatusText(status: AdvisorSessionStatus): string {
         break
       case 'none':
         lines.push(`Effort: not sent — ${route} declares no reasoning efforts`)
+        break
+      case 'auxiliary':
+        lines.push(`Effort: ${effort.effective ?? 'not sent'} (official auxiliary model)`)
         break
     }
   }
@@ -525,6 +551,8 @@ export const ADVISOR_MODEL_VALIDATION_TIMEOUT_MS = 60_000
 
 /** The effective reviewer route for one session (spec §5.3). */
 export interface AdvisorModelRoute {
+  /** Effective model mode (`auxiliary` = official auxiliary model). */
+  readonly modelMode?: AdvisorModelMode
   readonly provider?: string
   readonly model?: string
   /** `session` when the effective pair is the session's pin, else `global`. */
@@ -548,13 +576,29 @@ export type AdvisorResetModelOutcome =
   | { readonly kind: 'reset'; readonly status: AdvisorSessionStatus }
   | { readonly kind: 'noop' }
 
+/** Outcome of one `/advisor model auxiliary` (or web session choice). */
+export type AdvisorAuxiliaryModelOutcome =
+  | { readonly kind: 'committed'; readonly status: AdvisorSessionStatus }
+  | { readonly kind: 'unchanged'; readonly status: AdvisorSessionStatus }
+
 /**
  * Render the `/advisor model` surface: the effective pair, its source, and
  * the live-session lifetime (spec §5.3 — the reply must name the lifetime).
  */
 export function advisorModelText(route: AdvisorModelRoute): string {
   const lines: string[] = []
-  if (route.provider && route.model) {
+  if (route.modelMode === 'auxiliary') {
+    lines.push('Model: official auxiliary model')
+    if (route.provider && route.model) lines.push(`Resolved: ${route.provider}/${route.model}`)
+    if (route.reasoningEffort !== undefined) {
+      lines.push(`Effort: ${route.reasoningEffort} (session pin — cleared by /advisor model reset)`)
+    }
+    lines.push(
+      route.source === 'session'
+        ? 'Source: session override — lives for this session; cleared by /advisor model reset, dispose, or restart'
+        : 'Source: global default — pin a session route with /advisor model auxiliary or /advisor model set <provider>/<model>[:<effort>]',
+    )
+  } else if (route.provider && route.model) {
     lines.push(`Model: ${route.provider}/${route.model}`)
     // GitHub issue #142: the show surface names a pinned effort; a session
     // that inherits prints no Effort line (the runtime resolution is the
@@ -565,7 +609,7 @@ export function advisorModelText(route: AdvisorModelRoute): string {
     lines.push(
       route.source === 'session'
         ? 'Source: session override — lives for this session; cleared by /advisor model reset, dispose, or restart'
-        : 'Source: global default — pin a different route with /advisor model set <provider>/<model>[:<effort>]',
+        : 'Source: global default — pin a different route with /advisor model set <provider>/<model>[:<effort>] or /advisor model auxiliary',
     )
   } else {
     lines.push('Model: none — the global default has no provider/model')
@@ -609,6 +653,14 @@ export function modelResetText(outcome: AdvisorResetModelOutcome): string {
   return `Session model pin removed — inheriting the global defaults.\n${advisorStatusText(outcome.status)}`
 }
 
+/** Render one `/advisor model auxiliary` outcome. */
+export function modelAuxiliaryText(outcome: AdvisorAuxiliaryModelOutcome): string {
+  if (outcome.kind === 'unchanged') {
+    return 'Session model already uses the official auxiliary model — runtime untouched.'
+  }
+  return `Session model set to the official auxiliary model (session override).\n${advisorStatusText(outcome.status)}`
+}
+
 // ---------------------------------------------------------------------------
 // Config surface (`/advisor config` — plan dsh-advisor-tui-client-n8 T2)
 // ---------------------------------------------------------------------------
@@ -626,6 +678,8 @@ export interface AdvisorComposedConfig {
   readonly enabled: boolean
   /** Present iff the composed config is disabled by the explicit gate. */
   readonly disabledReason?: string
+  /** Resolved model mode: official auxiliary model or the explicit custom pair. */
+  readonly modelMode: AdvisorModelMode
   /** Composed provider route (shown even while disabled — spec §5.2). */
   readonly provider?: string
   /** Composed model id (shown even while disabled — spec §5.2). */
@@ -710,7 +764,10 @@ export function summarizeSystemPrompt(prompt: string): string {
 export function advisorConfigText(config: AdvisorComposedConfig): string {
   const lines: string[] = []
   lines.push(config.enabled ? 'Advisor config: enabled' : 'Advisor config: disabled')
-  if (config.provider && config.model) {
+  lines.push(`modelMode: ${config.modelMode}`)
+  if (config.modelMode === 'auxiliary') {
+    lines.push('Model: official auxiliary model')
+  } else if (config.provider && config.model) {
     lines.push(`Model: ${config.provider}/${config.model}`)
   }
   lines.push(`immuneTurns: ${config.immuneTurns}`)
@@ -811,6 +868,12 @@ export interface AdvisorCommandController {
    *   when the effective route actually changes.
    */
   resetModel(sessionId: string, sessionLength?: number): AdvisorResetModelOutcome
+  /**
+   * Make the official auxiliary model this session's reviewer model (never
+   * touches the enable override). Synchronous — the official service resolves
+   * the concrete route per call.
+   */
+  setAuxiliaryModel(sessionId: string, sessionLength?: number): AdvisorAuxiliaryModelOutcome
 }
 
 /** Minimal command registry surface (satisfied by the dsh `CommandService`). */
@@ -829,16 +892,19 @@ export const USAGE = [
   '  /advisor model    show the effective model, its source (session override or global default), and the live-session lifetime',
   '  /advisor model set <provider>/<model>[:<effort>]',
   '                    pin the reviewer model (and optionally its reasoning effort) for this session only',
+  '  /advisor model auxiliary',
+  '                    use the official auxiliary model for this session only',
   '  /advisor model reset',
   '                    drop the session pin and re-inherit the current global defaults',
 ].join('\n')
 
 /** Usage text for an unknown `/advisor model` subcommand. */
 export const MODEL_USAGE = [
-  'Usage: /advisor model [set <provider>/<model>[:<effort>]|reset]',
+  'Usage: /advisor model [set <provider>/<model>[:<effort>]|auxiliary|reset]',
   '  /advisor model                  show the effective model and its source',
   '  /advisor model set <provider>/<model>[:<effort>]',
   '                                  pin the reviewer model (and optionally its reasoning effort) for this session only',
+  '  /advisor model auxiliary        use the official auxiliary model for this session only',
   '  /advisor model reset            re-inherit the current global defaults',
 ].join('\n')
 
@@ -932,6 +998,11 @@ function handleModelCommand(
       return { kind: 'success', text: advisorModelText(controller.getModelRoute(sessionId)) }
     case 'reset':
       return { kind: 'success', text: modelResetText(controller.resetModel(sessionId, invocation.agent.session.seq)) }
+    case 'auxiliary':
+      return {
+        kind: 'success',
+        text: modelAuxiliaryText(controller.setAuxiliaryModel(sessionId, invocation.agent.session.seq)),
+      }
     case 'set': {
       const args = parseModelSetArgs(command.sub.args)
       if (!args.ok) return { kind: 'success', text: modelSetText({ kind: 'rejected', reason: args.reason }) }

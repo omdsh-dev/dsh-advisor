@@ -209,6 +209,8 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
   // edit always wins over the seed.
   const [provider, setProvider] = useState('')
   const [model, setModel] = useState('')
+  const [mode, setMode] = useState<'inherit' | 'auxiliary' | 'custom'>('inherit')
+  const modeEditedRef = useRef(false)
   // The staged effort rides the staged pair: '' = inherit the global value
   // (the select's first option); reset on every provider/model transition
   // and reloaded through loadReasoning (issue #142).
@@ -232,6 +234,13 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
   // probe — otherwise a reopen after a failed lookup could never re-probe
   // once the user touched the select.
   const snapshotForSeed = state.snapshot
+  useEffect(() => {
+    if (modeEditedRef.current || snapshotForSeed === null) return
+    setMode(
+      snapshotForSeed.modelOverrideMode
+      ?? (snapshotForSeed.modelOverride !== undefined ? 'custom' : 'inherit'),
+    )
+  }, [snapshotForSeed])
   useEffect(() => {
     const effective = snapshotForSeed?.effectiveModel
     const pinnedEffort = snapshotForSeed?.reasoningEffortOverride
@@ -291,6 +300,11 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
     const pair = snapshot.effectiveModel !== undefined
       ? `${snapshot.effectiveModel.provider}/${snapshot.effectiveModel.model}`
       : undefined
+    const routeText = snapshot.modelMode === 'auxiliary'
+      ? pair === undefined
+        ? t('sessionAuxiliaryModel')
+        : `${t('sessionAuxiliaryModel')} — ${pair}`
+      : pair ?? t('sessionNoPair')
     // ONE `Effort:` line from the recorded resolution, with the same source
     // wording as `/advisor status` — rendered only when the snapshot carries
     // both the record and the effective route it names; the surface never
@@ -324,6 +338,9 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
         case 'none':
           effortLine = t('sessionEffortNone', { route })
           break
+        case 'auxiliary':
+          effortLine = `${record.effective ?? 'not sent'} ${t('sessionEffortAuxiliary')}`
+          break
         default:
           effortLine = null
       }
@@ -335,8 +352,8 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
           ? <p className={styles.notice}>{t('sessionGateBlocked', { reason: snapshot.disabledReason })}</p>
           : null}
         <p className={styles.routeLine}>
-          {pair === undefined ? t('sessionNoPair') : pair}
-          {pair !== undefined && snapshot.modelSource !== undefined
+          {routeText}
+          {snapshot.modelSource !== undefined
             ? (
                 <span className={styles.sourceBadge}>
                   {t(snapshot.modelSource === 'session' ? 'sessionSourceSession' : 'sessionSourceGlobal')}
@@ -348,6 +365,30 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
         <p className={styles.mutedLine}>{t('sessionLifetime')}</p>
         {state.error !== null ? <p className={styles.error} role="status">{state.error}</p> : null}
         <div className={styles.controls}>
+          <div className={styles.selectRow}>
+            <select
+              aria-label={t('sessionModelSource')}
+              className={styles.select}
+              value={mode}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value as 'inherit' | 'auxiliary' | 'custom'
+                modeEditedRef.current = true
+                setMode(next)
+                if (next !== 'custom') {
+                  setProvider('')
+                  setModel('')
+                  setEffort('')
+                }
+              }}
+            >
+              <option value="inherit">{t('sessionModelInherit')}</option>
+              <option value="auxiliary">{t('sessionModelAuxiliary')}</option>
+              <option value="custom">{t('sessionModelCustom')}</option>
+            </select>
+          </div>
+          {mode === 'custom' ? (
+            <>
           <div className={styles.selectRow}>
             <select
               aria-label={t('provider')}
@@ -424,6 +465,8 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
           {provider !== '' && (directoryState.modelsByProvider[provider]?.length ?? 0) === 0
             ? <p className={styles.mutedLine}>{t('noModels')}</p>
             : null}
+            </>
+          ) : null}
           <div className={styles.actions}>
             {/* Reset is offered only while a pin exists — an inheriting
                 session has nothing to reset, and disabling says so truthfully. */}
@@ -431,18 +474,34 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
               type="button"
               className={styles.reset}
               disabled={busy || !pinned}
-              onClick={() => { void controller.resetSessionModel() }}
+              onClick={() => {
+                modeEditedRef.current = true
+                setMode('inherit')
+                setProvider('')
+                setModel('')
+                setEffort('')
+                effortEditedRef.current = false
+                lastReasoningKeyRef.current = ''
+                void controller.resetSessionModel()
+              }}
             >
               {t('sessionReset')}
             </button>
-            <button
-              type="button"
-              className={styles.pin}
-              disabled={busy || provider === '' || model === ''}
-              onClick={() => { void controller.setSessionModel(provider, model, effort === '' ? undefined : effort) }}
-            >
-              {busy ? t('sessionPending') : t('sessionPinAction')}
-            </button>
+            {mode !== 'inherit' ? (
+              <button
+                type="button"
+                className={styles.pin}
+                disabled={busy || (mode === 'custom'
+                  ? provider === '' || model === ''
+                  : snapshot.modelOverrideMode === 'auxiliary')}
+                onClick={() => {
+                  if (mode === 'auxiliary') void controller.setSessionAuxiliary()
+                  else void controller.setSessionModel(provider, model, effort === '' ? undefined : effort)
+                }}
+              >
+                {busy ? t('sessionPending') : mode === 'auxiliary' ? t('sessionUseAuxiliary') : t('sessionPinAction')}
+              </button>
+            ) : null}
           </div>
         </div>
       </>

@@ -62,6 +62,7 @@ describe('plain-value entry (integration harness form, behavior identical to tod
     // joins the schema with a default, pinned here as true.
     expect(resolveAdvisorConfig(bridge.source())).toEqual({
       enabled: true,
+      modelMode: 'custom',
       provider: 'deepseek',
       model: 'deepseek-chat',
       nextPrompt: true,
@@ -185,16 +186,21 @@ describe('loader/volatile-update commit (source reflects the write, onChange fir
 // ---------------------------------------------------------------------------
 
 describe('hard gate regression (resolveAdvisorConfig stays the SSOT)', () => {
-  it('a pairless volatile entry resolves to disabled-with-reason', () => {
+  it('a pairless volatile entry takes the official auxiliary model default', () => {
     const ctx = new Context()
     const entry = new MemoryEntryConfig(entryConfig())
     const bridge = installAdvisorSettings(ctx, entry.config)
 
-    // No config-level switch since 2026-09-26: the gate keys purely on the
-    // pair, so the pairless entry resolves disabled-with-reason.
+    // 2026-12-29: with neither modelMode nor a stored pair, the default is the
+    // official auxiliary model; an explicit custom mode still trips the gate.
     const resolved = resolveAdvisorConfig(bridge.source())
-    expect(resolved.enabled).toBe(false)
-    expect(resolved.disabledReason).toMatch(/provider and model are missing/)
+    expect(resolved.enabled).toBe(true)
+    expect(resolved.modelMode).toBe('auxiliary')
+    entry.commit(ctx, { modelMode: 'custom' })
+    const custom = resolveAdvisorConfig(bridge.source())
+    expect(custom.enabled).toBe(false)
+    expect(custom.modelMode).toBe('custom')
+    expect(custom.disabledReason).toMatch(/provider and model are missing/)
   })
 
   it('a committed empty provider trips the gate (no model call)', () => {

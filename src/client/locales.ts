@@ -15,6 +15,10 @@
 export const en = {
   loadFailed: 'Loading advisor settings failed',
   retry: 'Retry',
+  modelSource: 'Model source',
+  modelSourceAuxiliary: 'Official auxiliary model',
+  modelSourceCustom: 'Custom model',
+  modelSourceHint: 'Default: follow the official auxiliary model (Settings → Models → Auxiliary model). Custom lets you choose a provider and model.',
   provider: 'Provider',
   providerPlaceholder: 'Select a provider',
   providerRequired: 'Provider is required.',
@@ -72,6 +76,12 @@ export const en = {
   sessionPinAction: 'Pin this model',
   sessionPending: 'Applying…',
   sessionReset: 'Use global default',
+  sessionModelSource: 'Model source',
+  sessionModelInherit: 'Follow global default',
+  sessionModelAuxiliary: 'Official auxiliary model',
+  sessionModelCustom: 'Custom model',
+  sessionUseAuxiliary: 'Use official auxiliary model',
+  sessionAuxiliaryModel: 'Official auxiliary model',
   sessionUnavailable: 'The advisor session control surface is not available on this host. Use /advisor model in the session, or configure the global defaults on the Plugins page.',
   // Session reasoning effort (issue #142): the select's label + inherit
   // option, and the effective-effort line's source suffixes — the same
@@ -90,6 +100,7 @@ export const en = {
   sessionEffortAuto: '(auto — smallest declared by {route})',
   sessionEffortFallback: '(fallback — "{configured}" is not declared by {route})',
   sessionEffortNone: 'not sent — {route} declares no reasoning efforts',
+  sessionEffortAuxiliary: '(official auxiliary model)',
   sessionEffortPending: 'pending — resolved on the first review call',
   // Next-prompt suggestion tip (plan dsh-advisor-next-prompt-n12, T3;
   // dock-tip rework e2e-n13): the config-card checkbox copy + the tip row's
@@ -116,6 +127,10 @@ export type AdvisorKey = keyof typeof en
 export const zh: typeof en = {
   loadFailed: '加载顾问设置失败',
   retry: '重试',
+  modelSource: '模型来源',
+  modelSourceAuxiliary: '官方辅助模型',
+  modelSourceCustom: '自定义模型',
+  modelSourceHint: '默认沿用官方辅助模型（设置 → 模型 → 辅助模型）；选择自定义模型后，可自行选择提供商与模型。',
   provider: '提供商',
   providerPlaceholder: '选择提供商',
   providerRequired: '提供商不能为空。',
@@ -166,6 +181,12 @@ export const zh: typeof en = {
   sessionPinAction: '固定此模型',
   sessionPending: '应用中…',
   sessionReset: '使用全局默认',
+  sessionModelSource: '模型来源',
+  sessionModelInherit: '跟随全局默认',
+  sessionModelAuxiliary: '官方辅助模型',
+  sessionModelCustom: '自定义模型',
+  sessionUseAuxiliary: '使用官方辅助模型',
+  sessionAuxiliaryModel: '官方辅助模型',
   sessionUnavailable: '本宿主上的顾问会话控制面不可用。请在会话中使用 /advisor model，或在 Plugins 页配置全局默认值。',
   // Session reasoning effort (issue #142): the select's label + inherit
   // option, and the effective-effort line's source suffixes — the same
@@ -184,6 +205,7 @@ export const zh: typeof en = {
   sessionEffortAuto: '（自动——{route} 声明的最小值）',
   sessionEffortFallback: '（回退——{route} 未声明 "{configured}"）',
   sessionEffortNone: '未发送——{route} 未声明任何思考权重',
+  sessionEffortAuxiliary: '（官方辅助模型）',
   sessionEffortPending: '待定——首次审阅调用时解析',
   nextPrompt: '下一条提示建议',
   nextPromptHint: '在输入框下方以提示条显示审阅者建议的下一条提示；按 → 插入。',
