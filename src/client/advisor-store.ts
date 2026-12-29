@@ -372,7 +372,7 @@ function draftOfConfig(config: AdvisorConfigView | undefined): AdvisorDraft {
   return {
     modelMode: config?.modelMode === 'auxiliary' || config?.modelMode === 'custom'
       ? config.modelMode
-      : provider !== undefined || model !== undefined ? 'custom' : 'auxiliary',
+      : config?.provider !== undefined || config?.model !== undefined ? 'custom' : 'auxiliary',
     provider,
     model,
     systemPrompt: typeof config?.systemPrompt === 'string' ? config.systemPrompt : '',

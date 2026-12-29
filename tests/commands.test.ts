@@ -1107,6 +1107,30 @@ describe('advisorStatusText modelSource label (spec §5.3)', () => {
     expect(text).not.toContain('session override')
     expect(text).not.toContain('global default')
   })
+
+  it('names the official auxiliary model and reports pending effort before its first route resolves', () => {
+    const pending = advisorStatusText(baseStatus({
+      enabled: true,
+      modelMode: 'auxiliary',
+      modelSource: 'global',
+      runtimeStatus: 'running',
+      reasoningEffort: { source: 'pending' },
+    }))
+    expect(pending).toContain('Model: official auxiliary model (global default)')
+    expect(pending).toContain('Effort: pending — resolved on the first review call')
+
+    const resolved = advisorStatusText(baseStatus({
+      enabled: true,
+      modelMode: 'auxiliary',
+      modelSource: 'global',
+      provider: 'p',
+      model: 'm',
+      runtimeStatus: 'running',
+      reasoningEffort: { source: 'auxiliary', effective: 'low' },
+    }))
+    expect(resolved).toContain('Model: official auxiliary model (global default) — resolved p/m')
+    expect(resolved).toContain('Effort: low (official auxiliary model)')
+  })
 })
 
 describe('advisorStatusText Effort line (AC1/AC2, GitHub issue #142)', () => {

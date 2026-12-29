@@ -298,6 +298,18 @@ describe('providers join (KD-S2 configured determination)', () => {
     expect(draftOf(store).maxDeltaMessages).toBe(20)
   })
 
+  it('mirrors the host custom-intent inference for a legacy wire with cleared provider/model keys', async () => {
+    const { remote, rpc, set } = scriptedApi({
+      config: { enabled: false, provider: '', model: '', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60 },
+    })
+    const store = new AdvisorSettingsStore(remote, rpc, schema)
+    await store.load()
+    expect(draftOf(store).modelMode).toBe('custom')
+    expect(store.store.getSnapshot().dirty).toBe(false)
+    await store.apply()
+    expect(set).not.toHaveBeenCalled()
+  })
+
   it('treats absent provider/model keys as missing (wire normalization)', async () => {
     // The wire omits absent keys (never present-as-undefined): the seed must
     // read them as missing, not invent defaults that would trip the gate.

@@ -1193,6 +1193,10 @@ describe('official auxiliary model source', () => {
     bindPrimary(agents)
     const { session, log } = makeSession('s1')
 
+    const before = textOf(await invokeAdvisor(handler, ' status', session))
+    expect(before).toContain('Model: official auxiliary model (global default)')
+    expect(before).toContain('Effort: pending — resolved on the first review call')
+
     feed(ctx, session, log, simpleTurn(1, 'u1', 'a1'))
     await vi.waitFor(() => expect(adapter.requests).toHaveLength(1))
     expect(adapter.requests[0]).toMatchObject({ provider: 'stub', model: 'stub-model' })

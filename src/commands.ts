@@ -468,8 +468,11 @@ export function advisorStatusText(status: AdvisorSessionStatus): string {
   // actually sends and where it came from. Absent state (no runtime) prints
   // nothing — the surface never invents a value; a live runtime that has not
   // resolved yet says so.
-  if (status.reasoningEffort !== undefined && status.provider && status.model) {
-    const route = `${status.provider}/${status.model}`
+  if (status.reasoningEffort !== undefined
+    && ((status.provider !== undefined && status.model !== undefined) || status.reasoningEffort.source === 'pending')) {
+    const route = status.provider !== undefined && status.model !== undefined
+      ? `${status.provider}/${status.model}`
+      : ''
     const effort = status.reasoningEffort
     switch (effort.source) {
       case 'pending':

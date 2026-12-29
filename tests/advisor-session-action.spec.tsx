@@ -1077,6 +1077,45 @@ describe('advisor session reasoning effort (issue #142)', () => {
 // ---------------------------------------------------------------------------
 
 describe('advisor session model source', () => {
+  it('selecting Follow global default resets the session override immediately', async () => {
+    const pinned = {
+      snapshot: {
+        sessionId: 'sess-1',
+        enabled: true,
+        lifetime: 'live-session' as const,
+        modelOverride: { provider: 'deepseek', model: 'deepseek-chat' },
+        modelOverrideMode: 'custom' as const,
+        modelMode: 'custom' as const,
+        modelSource: 'session' as const,
+        effectiveModel: { provider: 'deepseek', model: 'deepseek-chat' },
+      },
+    }
+    const { props, rpc, controller } = harness(ok(pinned))
+    const view = render(<AdvisorSessionAction {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: en.sessionExpand }))
+    await waitFor(() => expect(rpc.calls).toHaveLength(1))
+    rpc.settle(ok(pinned))
+    await settled({ controller })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect((screen.getByLabelText(en.sessionModelSource) as HTMLSelectElement).value).toBe('custom')
+    expect(screen.getByLabelText(en.provider)).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText(en.sessionModelSource), { target: { value: 'inherit' } })
+    await waitFor(() => expect(rpc.calls).toHaveLength(2))
+    expect(rpc.last()).toEqual({
+      channel: '/api',
+      method: 'advisor/setSessionModel',
+      args: { sessionId: 'sess-1', selection: null },
+    })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
+
+    rpc.settle(ok(SESSION_SNAPSHOT))
+    await settled({ controller })
+    view.rerender(<AdvisorSessionAction {...props} />)
+    expect((screen.getByLabelText(en.sessionModelSource) as HTMLSelectElement).value).toBe('inherit')
+  })
+
   it('shows the official auxiliary model and sends a session auxiliary selection', async () => {
     const auxiliary = {
       snapshot: {

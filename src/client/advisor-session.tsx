@@ -265,6 +265,15 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
   // global card) loads on first need — READ-only; the session surface never
   // writes through it.
   const openAdvisor = (): void => {
+    // Re-seed the staged mode from the current authoritative snapshot on every
+    // open, so an external override change is never masked by a stale choice.
+    modeEditedRef.current = false
+    if (state.snapshot !== null) {
+      setMode(
+        state.snapshot.modelOverrideMode
+        ?? (state.snapshot.modelOverride !== undefined ? 'custom' : 'inherit'),
+      )
+    }
     setOpen(true)
     // The open is the retry point (BUG-01): one re-probe per open — but
     // ONLY when no lookup is in flight: a close/reopen during 'loading'
@@ -310,8 +319,11 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
     // both the record and the effective route it names; the surface never
     // invents a value (issue #142, AC2/AC6).
     let effortLine: string | null = null
-    if (snapshot.reasoningEffort !== undefined && snapshot.effectiveModel !== undefined) {
-      const route = `${snapshot.effectiveModel.provider}/${snapshot.effectiveModel.model}`
+    if (snapshot.reasoningEffort !== undefined
+      && (snapshot.effectiveModel !== undefined || snapshot.reasoningEffort.source === 'pending')) {
+      const route = snapshot.effectiveModel !== undefined
+        ? `${snapshot.effectiveModel.provider}/${snapshot.effectiveModel.model}`
+        : ''
       const record = snapshot.reasoningEffort
       switch (record.source) {
         case 'pending':
@@ -379,7 +391,12 @@ export function AdvisorSessionAction(props: AdvisorSessionActionProps): ReactNod
                   setProvider('')
                   setModel('')
                   setEffort('')
+                  effortEditedRef.current = false
+                  lastReasoningKeyRef.current = ''
                 }
+                // Choosing the inherited source is itself the reset action —
+                // there is no separate apply button in inherit mode.
+                if (next === 'inherit') void controller.resetSessionModel()
               }}
             >
               <option value="inherit">{t('sessionModelInherit')}</option>

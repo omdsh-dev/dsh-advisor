@@ -70,7 +70,7 @@ dsh --profile web                  # 重启 dsh 会话使宿主半与客户端�
 
 ### 3. `/advisor` 指令验证（真实会话内）
 
-1. 在任意会话输入 `/advisor status` → **预期**：输出 `Advisor: enabled/disabled`、门禁原因（如适用）、`Model: <provider>/<model>`、`Runtime: <running|paused|quota_exhausted|halted|disabled> (N pending)`、`Last activity: <ISO|never>`。
+1. 在任意会话输入 `/advisor status` → **预期**：输出 `Advisor: enabled/disabled`、门禁原因（如适用）、`Model:` 行（默认辅助模型模式为 `Model: official auxiliary model (global default)`，首次解析路由后追加 ` — resolved <provider>/<model>`；自定义模式为 `Model: <provider>/<model> (global default|session override)`）、`Runtime: <running|paused|quota_exhausted|halted|disabled> (N pending)`、`Last activity: <ISO|never>`；辅助模型模式在首次审阅调用解析前显示 `Effort: pending — resolved on the first review call`。
 2. `/advisor on` / `/advisor off` / 裸 `/advisor`（toggle）→ **预期**：翻转会话级状态、回复带 S4 caveat（当门禁阻挡）；持久化配置**不变**（profile 补丁层的 advisor 行 config 无改动——指令是临时 override，不写持久化配置）。
 3. 未知子命令（如 `/advisor foo`）→ usage 文本。
 4. 恢复路径：制造 quota/rate-limit 暂停（`quota_exhausted`）后 `/advisor on` 原地恢复；制造永久性模型错误（`halted`）后 `/advisor on` 为该会话全新重建 —— 两者都无需重启宿主。
