@@ -84,6 +84,7 @@ function baseStatus(overrides: Partial<AdvisorSessionStatus> = {}): AdvisorSessi
 function baseConfig(overrides: Partial<AdvisorComposedConfig> = {}): AdvisorComposedConfig {
   return {
     enabled: false,
+    modelMode: 'custom',
     immuneTurns: 3,
     maxDeltaMessages: 60,
     nextPromptMaxChars: 120,
@@ -110,6 +111,8 @@ class FakeController implements AdvisorCommandController {
   readonly setCalls: Array<{ sessionId: string; enabled: boolean; sessionLength?: number }> = []
   readonly setModelCalls: Array<{ sessionId: string; provider: string; model: string; reasoningEffort?: string; sessionIdArg: string; signal?: AbortSignal }> = []
   readonly resetModelCalls: Array<{ sessionId: string; sessionLength?: number }> = []
+  readonly setAuxiliaryModelCalls: Array<{ sessionId: string; sessionLength?: number }> = []
+  nextAuxiliaryKind: 'committed' | 'unchanged' = 'committed'
 
   constructor(status: AdvisorSessionStatus, config?: AdvisorComposedConfig) {
     this.status = status
@@ -151,6 +154,13 @@ class FakeController implements AdvisorCommandController {
   resetModel(sessionId: string, sessionLength?: number): AdvisorResetModelOutcome {
     this.resetModelCalls.push({ sessionId, sessionLength })
     return this.nextResetOutcome
+  }
+
+  setAuxiliaryModel(sessionId: string, sessionLength?: number) {
+    this.setAuxiliaryModelCalls.push({ sessionId, sessionLength })
+    this.status = { ...this.status, modelMode: 'auxiliary' }
+    if (this.nextAuxiliaryKind === 'unchanged') return { kind: 'unchanged' as const, status: this.status }
+    return { kind: 'committed' as const, status: this.status }
   }
 }
 
@@ -1096,6 +1106,30 @@ describe('advisorStatusText modelSource label (spec §5.3)', () => {
     const text = advisorStatusText(baseStatus({ enabled: true, runtimeStatus: 'disabled' }))
     expect(text).not.toContain('session override')
     expect(text).not.toContain('global default')
+  })
+
+  it('names the official auxiliary model and reports pending effort before its first route resolves', () => {
+    const pending = advisorStatusText(baseStatus({
+      enabled: true,
+      modelMode: 'auxiliary',
+      modelSource: 'global',
+      runtimeStatus: 'running',
+      reasoningEffort: { source: 'pending' },
+    }))
+    expect(pending).toContain('Model: official auxiliary model (global default)')
+    expect(pending).toContain('Effort: pending — resolved on the first review call')
+
+    const resolved = advisorStatusText(baseStatus({
+      enabled: true,
+      modelMode: 'auxiliary',
+      modelSource: 'global',
+      provider: 'p',
+      model: 'm',
+      runtimeStatus: 'running',
+      reasoningEffort: { source: 'auxiliary', effective: 'low' },
+    }))
+    expect(resolved).toContain('Model: official auxiliary model (global default) — resolved p/m')
+    expect(resolved).toContain('Effort: low (official auxiliary model)')
   })
 })
 

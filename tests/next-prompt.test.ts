@@ -53,6 +53,7 @@ const delta = (markdown: string): Delta => ({ markdown, willContinue: false })
 /** A fully enabled resolved config (post-gate) with predictions on. */
 const baseConfig = (): ResolvedAdvisorConfig => ({
   enabled: true,
+  modelMode: 'custom',
   provider: 'test-provider',
   model: 'test-model',
   systemPrompt: '',
@@ -810,5 +811,52 @@ describe('configurable text bound (GitHub issue #155)', () => {
     // The widened bound keeps the whole 187-code-point reply — no marker.
     expect(manager.getSuggestion('s').suggestion).toBe(longReply)
     expect(llm.calls[1]!.system).toBe(nextPromptSystemPrompt(200))
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Official auxiliary model mode
+// ---------------------------------------------------------------------------
+
+describe('official auxiliary model mode (modelMode auxiliary)', () => {
+  const auxConfig = (): ResolvedAdvisorConfig => ({
+    ...baseConfig(),
+    modelMode: 'auxiliary',
+    provider: undefined,
+    model: undefined,
+  })
+
+  it('resolves the route per attempt and sends the auxiliary effort', async () => {
+    const llm = new FakeLlm([{ chunks: textReply('Try running the tests') }])
+    const calls: Array<{ sessionId: string; signal?: AbortSignal }> = []
+    const { manager } = makeManager(llm, () => auxConfig(), {
+      resolveAuxiliary: async (sessionId, signal) => {
+        calls.push({ sessionId, signal })
+        return { provider: 'aux-p', model: 'aux-m', reasoningEffort: 'low' }
+      },
+    })
+
+    manager.onCompletedTurnEnd('s1')
+    manager.onDelta('s1', delta('### Session update\n\n**agent**: fixed the parser'))
+    await settle()
+
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.sessionId).toBe('s1')
+    expect(calls[0]?.signal).toBeInstanceOf(AbortSignal)
+    expect(llm.calls).toHaveLength(1)
+    expect(llm.calls[0]).toMatchObject({ provider: 'aux-p', model: 'aux-m', reasoningEffort: 'low' })
+    expect(manager.getSuggestion('s1')).toEqual({ suggestion: 'Try running the tests' })
+  })
+
+  it('drops silently without a resolver and makes no stream call', async () => {
+    const llm = new FakeLlm([])
+    const { manager } = makeManager(llm, () => auxConfig())
+
+    manager.onCompletedTurnEnd('s1')
+    manager.onDelta('s1', delta('### Session update\n\n**agent**: fixed the parser'))
+    await settle()
+
+    expect(llm.calls).toHaveLength(0)
+    expect(manager.getSuggestion('s1')).toEqual({ suggestion: null })
   })
 })

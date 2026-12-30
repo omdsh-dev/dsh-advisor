@@ -265,6 +265,7 @@ describe('providers join (KD-S2 configured determination)', () => {
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
     expect(draftOf(store)).toEqual({
+      modelMode: 'custom',
       provider: 'deepseek-official',
       model: 'ds-a',
       systemPrompt: '',
@@ -295,6 +296,18 @@ describe('providers join (KD-S2 configured determination)', () => {
     expect(draftOf(store).systemPrompt).toBe('entry')
     expect(draftOf(store).immuneTurns).toBe(7)
     expect(draftOf(store).maxDeltaMessages).toBe(20)
+  })
+
+  it('mirrors the host custom-intent inference for a legacy wire with cleared provider/model keys', async () => {
+    const { remote, rpc, set } = scriptedApi({
+      config: { enabled: false, provider: '', model: '', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60 },
+    })
+    const store = new AdvisorSettingsStore(remote, rpc, schema)
+    await store.load()
+    expect(draftOf(store).modelMode).toBe('custom')
+    expect(store.store.getSnapshot().dirty).toBe(false)
+    await store.apply()
+    expect(set).not.toHaveBeenCalled()
   })
 
   it('treats absent provider/model keys as missing (wire normalization)', async () => {
@@ -405,6 +418,7 @@ describe('apply gate (KD-S4 — the pair is required, unconditionally)', () => {
     const { remote, rpc, set } = scriptedApi()
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
+    store.setModelMode('custom')
     await store.apply()
     const { applyState } = store.store.getSnapshot()
     expect(applyState.kind).toBe('error')
@@ -419,6 +433,7 @@ describe('apply gate (KD-S4 — the pair is required, unconditionally)', () => {
     const { remote, rpc, set } = scriptedApi()
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
+    store.setModelMode('custom')
     store.setProvider('deepseek-official')
     await store.apply()
     const { applyState } = store.store.getSnapshot()
@@ -508,7 +523,7 @@ describe('apply patch + seed (gateway channel semantics)', () => {
     // nothing — there is no stored value to remove (the old unset branch is
     // unreachable through the gateway: the returned config IS the effective
     // view). The unconditional KD-S4 gate then refuses the pairless apply.
-    const { remote, rpc, set } = scriptedApi()
+    const { remote, rpc, set } = scriptedApi({ config: { ...defaultConfig(), modelMode: 'custom' } })
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
     store.setProvider('')
@@ -977,13 +992,14 @@ describe('gateway availability (KD-G5 — advisorPresent)', () => {
     // The pristine (unseeded) draft stays the schema defaults — NOT marked
     // seeded, so the next successful load can still seed.
     expect(state.draft).toEqual({
-      systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPromptMaxChars: 120, noteMaxChars: 768,
+      modelMode: 'auxiliary', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPromptMaxChars: 120, noteMaxChars: 768,
     })
     // Gateway recovers: the next load seeds the ACTUAL config.
     await store.load()
     state = store.store.getSnapshot()
     expect(state.advisorPresent).toBe(true)
     expect(state.draft).toEqual({
+      modelMode: 'custom',
       provider: 'deepseek-official', model: 'ds-a',
       systemPrompt: 'entry', immuneTurns: 7, maxDeltaMessages: 20, nextPromptMaxChars: 120, noteMaxChars: 768,
       proseFallback: false,
@@ -1032,7 +1048,7 @@ describe('discard (card draft rewind — T2 store add, T3 review)', () => {
     store.discard()
     // The draft is exactly the seed again — every edited key rewound.
     expect(draftOf(store)).toEqual({
-      provider: 'deepseek-official', model: 'ds-a',
+      modelMode: 'custom', provider: 'deepseek-official', model: 'ds-a',
       systemPrompt: 'entry', immuneTurns: 7, maxDeltaMessages: 20, nextPromptMaxChars: 120, noteMaxChars: 768,
       proseFallback: false,
       nextPrompt: true,
@@ -1059,7 +1075,7 @@ describe('discard (card draft rewind — T2 store add, T3 review)', () => {
     expect(store.store.getSnapshot().applyState.kind).toBe('saved')
     // The empty apply leaves the rewound draft untouched (no re-seed, no re-write).
     expect(draftOf(store)).toEqual({
-      provider: 'deepseek-official', model: 'ds-a',
+      modelMode: 'custom', provider: 'deepseek-official', model: 'ds-a',
       systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPromptMaxChars: 120, noteMaxChars: 768,
       proseFallback: false,
       nextPrompt: true,
@@ -1068,7 +1084,7 @@ describe('discard (card draft rewind — T2 store add, T3 review)', () => {
   })
 
   it('clears a pending gate-error apply state back to idle', async () => {
-    const { remote, rpc } = scriptedApi()
+    const { remote, rpc } = scriptedApi({ config: { ...defaultConfig(), modelMode: 'custom' } })
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
     await store.apply() // no provider/model → the KD-S4 gate blocks Apply
@@ -1128,10 +1144,11 @@ describe('discard (card draft rewind — T2 store add, T3 review)', () => {
     // The rewind target is the default (failed-get) seed — the effective
     // defaults view, still inventing NO provider/model (the gate/wipe hazard
     // this pin guards); the recovery below must still seed the REAL config.
-    expect(draftOf(store)).toEqual({ systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPromptMaxChars: 120, noteMaxChars: 768, proseFallback: false, nextPrompt: true, defaultEnabled: true })
+    expect(draftOf(store)).toEqual({ modelMode: 'auxiliary', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPromptMaxChars: 120, noteMaxChars: 768, proseFallback: false, nextPrompt: true, defaultEnabled: true })
     await store.load()
     expect(store.store.getSnapshot().advisorPresent).toBe(true)
     expect(draftOf(store)).toEqual({
+      modelMode: 'custom',
       provider: 'deepseek-official', model: 'ds-a',
       systemPrompt: 'entry', immuneTurns: 7, maxDeltaMessages: 20, nextPromptMaxChars: 120, noteMaxChars: 768,
       proseFallback: false,
@@ -1287,7 +1304,7 @@ describe('dirty derivation (plan dsh-advisor-plugin-config-card-ux, task 2 — K
     // cannot be produced from the card: an incomplete provider/model pair is
     // blocked by the gate BEFORE any write, dirty stays true for the user to
     // complete, and advisor/set is never called.
-    const { remote, rpc, set } = scriptedApi()
+    const { remote, rpc, set } = scriptedApi({ config: { ...defaultConfig(), modelMode: 'custom' } })
     const store = new AdvisorSettingsStore(remote, rpc, schema)
     await store.load()
     expect(store.store.getSnapshot().dirty).toBe(false)

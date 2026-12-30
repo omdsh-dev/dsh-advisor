@@ -139,6 +139,7 @@ describe('no settings service (entry fallback)', () => {
     expect(gateway.get()).toEqual({
       config: {
         enabled: true,
+        modelMode: 'custom',
         provider: 'deepseek',
         model: 'deepseek-chat',
         systemPrompt: '',
@@ -197,6 +198,7 @@ describe('with a settings service (set writes the entry config)', () => {
     // dsh-advisor-next-prompt-n12); maxTokens is gone (2026-10-18 ruling).
     const composed: ResolvedAdvisorConfig = {
       enabled: true,
+      modelMode: 'custom',
       provider: 'deepseek',
       model: 'deepseek-chat',
       systemPrompt: 'entry prompt',
@@ -240,7 +242,8 @@ describe('with a settings service (set writes the entry config)', () => {
     await gateway.set({ maxDeltaMessages: 10 })
     expect(gateway.get()).toEqual({
       config: {
-        enabled: false,
+        enabled: true,
+        modelMode: 'auxiliary',
         systemPrompt: '',
         immuneTurns: 3,
         maxDeltaMessages: 10,
@@ -249,7 +252,6 @@ describe('with a settings service (set writes the entry config)', () => {
         proseFallback: false,
         nextPrompt: true,
         defaultEnabled: true,
-        disabledReason: expect.any(String),
       },
     })
   })
@@ -270,6 +272,7 @@ describe('with a settings service (set writes the entry config)', () => {
     expect(gateway.get()).toEqual({
       config: {
         enabled: true,
+        modelMode: 'custom',
         provider: 'deepseek',
         model: 'deepseek-chat',
         systemPrompt: 'entry prompt',
@@ -313,6 +316,7 @@ describe('with a settings service (set writes the entry config)', () => {
     await gateway.set({ provider: null, systemPrompt: 'edited' } as never)
     expect(gateway.get().config).toEqual({
       enabled: true,
+      modelMode: 'custom',
       provider: 'deepseek',
       model: 'deepseek-chat',
       systemPrompt: 'edited',
@@ -453,14 +457,15 @@ describe('hard gate regression (resolveAdvisorConfig stays the SSOT)', () => {
     expect(result.config.enabled).toBe(true)
   })
 
-  it('a pairless entry resolves to disabled-with-reason through get', async () => {
+  it('a pairless entry takes the official auxiliary model default through get', async () => {
     const ctx = new Context()
     const entry = new MemoryEntryConfig(entryConfig())
     const gateway = new AdvisorConfigGateway(ctx, installAdvisorSettings(ctx, entry.config))
 
     const config = gateway.get().config
-    expect(config.enabled).toBe(false)
-    expect(config.disabledReason).toMatch(/provider and model are missing/)
+    expect(config.enabled).toBe(true)
+    expect(config.modelMode).toBe('auxiliary')
+    expect(config.disabledReason).toBeUndefined()
     // The wire shape carries no undefined fields (typertGateway JSON boundary).
     expect('provider' in config).toBe(false)
     expect('model' in config).toBe(false)
@@ -583,7 +588,8 @@ describe('typertGateway endpoint claims + payload contract', () => {
       ok: true,
       value: {
         config: {
-          enabled: false,
+          enabled: true,
+          modelMode: 'auxiliary',
           systemPrompt: 'entry prompt',
           immuneTurns: 5,
           maxDeltaMessages: 60,
@@ -592,7 +598,6 @@ describe('typertGateway endpoint claims + payload contract', () => {
           proseFallback: false,
           nextPrompt: true,
           defaultEnabled: true,
-          disabledReason: expect.any(String),
         },
       },
     })
@@ -634,7 +639,7 @@ describe('typertGateway endpoint claims + payload contract', () => {
   it('invokes directly through ctx.typertGateway (same strict descriptor path)', async () => {
     const { ctx } = await composeGatewayHarness()
     const result = await ctx.typertGateway.invoke({ namespace: 'advisor', method: 'get', args: {}, peer: ownerPeer(ctx) })
-    expect(result).toMatchObject({ config: { enabled: false, immuneTurns: 5 } })
+    expect(result).toMatchObject({ config: { enabled: true, modelMode: 'auxiliary', immuneTurns: 5 } })
   })
 
   it('a seeded unknown key never fails get: ok:true + disabled-with-reason carrying the message (M2 containment)', async () => {
@@ -672,7 +677,7 @@ describe('typertGateway endpoint claims + payload contract', () => {
     const got = await connection.handler!('advisor/get', { args: {} }, signal, connection.peer)
     expect(got.ok).toBe(true)
     if (got.ok) {
-      expect((got.value as { config: ResolvedAdvisorConfig }).config.enabled).toBe(false)
+      expect((got.value as { config: ResolvedAdvisorConfig }).config.enabled).toBe(true)
     }
   })
 
@@ -917,7 +922,8 @@ describe('composed plugin (apply wires the gateway)', () => {
       namespace: 'advisor', method: 'get', args: {}, peer: ownerPeer(ctx),
     }) as { config: ResolvedAdvisorConfig }
     expect(before.config).toEqual({
-      enabled: false,
+      enabled: true,
+      modelMode: 'auxiliary',
       systemPrompt: 'entry prompt',
       immuneTurns: 5,
       maxDeltaMessages: 60,
@@ -926,7 +932,6 @@ describe('composed plugin (apply wires the gateway)', () => {
       proseFallback: false,
       nextPrompt: true,
       defaultEnabled: true,
-      disabledReason: expect.any(String),
     })
 
     // The set child may activate a tick after the plugin loads; the waitFor
@@ -948,6 +953,7 @@ describe('composed plugin (apply wires the gateway)', () => {
     }) as { config: ResolvedAdvisorConfig }
     expect(after.config).toEqual({
       enabled: true,
+      modelMode: 'custom',
       provider: 'deepseek',
       model: 'deepseek-chat',
       systemPrompt: 'entry prompt',
@@ -1022,7 +1028,7 @@ describe('composed plugin (apply wires the gateway)', () => {
     // The single registration keeps dispatch unambiguous (a duplicate would
     // surface as typertGateway ambiguous-endpoint).
     const result = await ctx.typertGateway.invoke({ namespace: 'advisor', method: 'get', args: {}, peer: ownerPeer(ctx) })
-    expect(result).toMatchObject({ config: { enabled: false } })
+    expect(result).toMatchObject({ config: { enabled: true, modelMode: 'auxiliary' } })
   })
 })
 

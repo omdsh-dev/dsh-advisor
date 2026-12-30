@@ -97,6 +97,8 @@ export interface AdvisorConfigView {
    * the card renders it nowhere.
    */
   enabled: boolean
+  /** Resolved model mode: official auxiliary model or the explicit custom pair. */
+  modelMode?: 'auxiliary' | 'custom'
   /** Provider route; absent when unset. */
   provider?: string
   /** Model id; absent when unset. */
@@ -203,9 +205,11 @@ export type ModelsEmptyReason =
  * (provider/model/systemPrompt/immuneTurns/maxDeltaMessages/proseFallback/reasoningEffort/nextPrompt/defaultEnabled).
  */
 export interface AdvisorDraft {
-  /** Provider route; required (non-empty). */
+  /** Model mode: official auxiliary model (default) or the explicit custom pair. */
+  modelMode: 'auxiliary' | 'custom'
+  /** Provider route; required (non-empty) in custom mode. */
   provider?: string
-  /** Model id; required (non-empty). */
+  /** Model id; required (non-empty) in custom mode. */
   model?: string
   /** Optional system prompt override; '' = built-in reviewer prompt. */
   systemPrompt: string
@@ -331,6 +335,7 @@ export interface AdvisorSettingsState {
 /** The schema-defaulted advisor config used when no config resolves. */
 function defaultDraft(): AdvisorDraft {
   return {
+    modelMode: 'auxiliary',
     systemPrompt: '',
     immuneTurns: 3,
     maxDeltaMessages: 60,
@@ -362,9 +367,14 @@ function numberField(
  * seed never invents values the host does not pin.
  */
 function draftOfConfig(config: AdvisorConfigView | undefined): AdvisorDraft {
+  const provider = stringField(config?.provider)
+  const model = stringField(config?.model)
   return {
-    provider: stringField(config?.provider),
-    model: stringField(config?.model),
+    modelMode: config?.modelMode === 'auxiliary' || config?.modelMode === 'custom'
+      ? config.modelMode
+      : config?.provider !== undefined || config?.model !== undefined ? 'custom' : 'auxiliary',
+    provider,
+    model,
     systemPrompt: typeof config?.systemPrompt === 'string' ? config.systemPrompt : '',
     immuneTurns: numberField(config?.immuneTurns, 3),
     maxDeltaMessages: numberField(config?.maxDeltaMessages, 60),
@@ -405,8 +415,9 @@ function draftOfConfig(config: AdvisorConfigView | undefined): AdvisorDraft {
   }
 }
 
-/** KD-S4 client-form gate: a non-empty provider and model are both required. */
+/** KD-S4 client-form gate: a non-empty provider and model are required in custom mode. */
 function gateFailure(draft: AdvisorDraft): 'provider' | 'model' | undefined {
+  if (draft.modelMode !== 'custom') return undefined
   if (draft.provider === undefined) return 'provider'
   if (draft.model === undefined) return 'model'
   return undefined
@@ -844,6 +855,11 @@ export class AdvisorSettingsStore {
     if (trimmed.length > 0) void this.ensureModels(trimmed)
   }
 
+  /** Switch between the official auxiliary model and the explicit custom pair. */
+  setModelMode(mode: 'auxiliary' | 'custom'): void {
+    this.setField('modelMode', mode)
+  }
+
   /** Set or clear the model ('' clears); a chosen model resolves its thinking-effort capability. */
   setModel(model: string): void {
     const trimmed = model.trim()
@@ -1094,7 +1110,7 @@ export class AdvisorSettingsStore {
         patch[key] = next
       }
     }
-    for (const key of ['provider', 'model', 'reasoningEffort'] as const) {
+    for (const key of ['modelMode', 'provider', 'model', 'reasoningEffort'] as const) {
       const next = draft[key]
       if (next !== undefined) {
         if (JSON.stringify(this.seed[key]) !== JSON.stringify(next)) {
@@ -1181,6 +1197,10 @@ export interface AdvisorSessionSnapshotView {
   lifetime: 'live-session'
   /** The session's pinned atomic pair; absent while it inherits. */
   modelOverride?: { provider: string; model: string }
+  /** The session override mode (official auxiliary model or custom pair). */
+  modelOverrideMode?: 'auxiliary' | 'custom'
+  /** The effective model mode for this session. */
+  modelMode?: 'auxiliary' | 'custom'
   /** Where the effective route comes from; present iff a pair exists. */
   modelSource?: 'session' | 'global'
   /** The effective route; absent when neither level has a complete pair. */
@@ -1209,6 +1229,8 @@ export interface AdvisorSessionSnapshotView {
  * present-as-undefined (the gateway result validation rejects undefined).
  */
 export type AdvisorSessionSelection = {
+  readonly mode: 'auxiliary'
+} | {
   readonly provider: string
   readonly model: string
   readonly reasoningEffort?: string
@@ -1425,6 +1447,11 @@ export class AdvisorSessionModelController {
    */
   async resetSessionModel(): Promise<void> {
     await this.write(null)
+  }
+
+  /** Use the official auxiliary model for THIS session only. */
+  async setSessionAuxiliary(): Promise<void> {
+    await this.write({ mode: 'auxiliary' })
   }
 
   /** Shared write path (both arms ride the same endpoint + fence + outcome mapping). */

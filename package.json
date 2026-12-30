@@ -64,6 +64,7 @@
     "@deepseek-ai/dsh-api-remotes": "^0.4.0-rc.1",
     "@deepseek-ai/dsh-api-settings-controller": "^0.4.0-rc.1",
     "@deepseek-ai/dsh-api-session-controller": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-auxiliary-model": "^0.4.0-rc.1",
     "@deepseek-ai/dsh-client-connection": "^0.4.0-rc.1",
     "@deepseek-ai/dsh-client-locale": "^0.4.0-rc.1",
     "@deepseek-ai/dsh-client-ui-conversation": "^0.4.0-rc.1",

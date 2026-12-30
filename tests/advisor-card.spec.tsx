@@ -121,12 +121,12 @@ function failResult(message: string): RpcResult<unknown> {
 
 /** The wire config the gateway returns when nothing is configured. */
 function defaultConfig(): AdvisorConfigView {
-  return { enabled: false, systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPrompt: true }
+  return { enabled: true, modelMode: 'custom', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPrompt: true }
 }
 
 /** A complete, gate-passing wire config (the pair is required — no switch). */
 function pairedConfig(): AdvisorConfigView {
-  return { enabled: true, provider: 'deepseek-official', model: 'ds-a', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPrompt: true }
+  return { enabled: true, modelMode: 'custom', provider: 'deepseek-official', model: 'ds-a', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60, nextPrompt: true }
 }
 
 const DEEPSEEK: LlmConfigurableProvider = {
@@ -1173,5 +1173,43 @@ describe('AdvisorCard thinking-effort select (plan dsh-advisor-reasoning-effort,
       config: { enabled: true, provider: 'deepseek-official', systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60 },
     })
     expect((screen.getByLabelText(en.reasoningEffort) as HTMLSelectElement).disabled).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Model source (official auxiliary model default vs custom)
+// ---------------------------------------------------------------------------
+
+describe('AdvisorCard model source', () => {
+  it('defaults to the official auxiliary model and reveals provider/model only for custom', async () => {
+    const { view, props } = await mountCard({
+      config: { enabled: true, systemPrompt: '', immuneTurns: 3, maxDeltaMessages: 60 },
+    })
+    expect((screen.getByLabelText(en.modelSource) as HTMLSelectElement).value).toBe('auxiliary')
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
+    expect(screen.queryByLabelText(en.model)).toBeNull()
+    expect(screen.queryByLabelText(en.reasoningEffort)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText(en.modelSource), { target: { value: 'custom' } })
+    view.rerender(<AdvisorCard {...props} />)
+    expect((screen.getByLabelText(en.modelSource) as HTMLSelectElement).value).toBe('custom')
+    expect(screen.getByLabelText(en.provider)).toBeTruthy()
+    expect(screen.getByLabelText(en.model)).toBeTruthy()
+    expect(screen.getByLabelText(en.reasoningEffort)).toBeTruthy()
+  })
+
+  it('saves the switch back to the official auxiliary model without a pair', async () => {
+    const { view, props, scripted, controller } = await mountCard({ config: pairedConfig() })
+    fireEvent.change(screen.getByLabelText(en.modelSource), { target: { value: 'auxiliary' } })
+    view.rerender(<AdvisorCard {...props} />)
+    expect(screen.queryByLabelText(en.provider)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await waitFor(() => expect(scripted.set).toHaveBeenCalledTimes(1))
+    const payload = scripted.set.mock.calls[0]![0] as { args: { patch: Record<string, unknown> } }
+    expect(payload.args.patch).toEqual({ modelMode: 'auxiliary' })
+    await waitFor(() => expect(controller.store.getSnapshot().applyState.kind).toBe('saved'))
+    view.rerender(<AdvisorCard {...props} />)
+    expect(screen.getByText(en.saved)).toBeTruthy()
   })
 })

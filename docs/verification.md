@@ -4,6 +4,8 @@
 
 > **范围声明**：本仓库的验证环境受沙箱约束 —— **不能对运行中的 dsh 安装（真实 `$DSH_HOME`）做任何写入**，不能操作 web Settings GUI、不能发起真实模型调用、不能跨进程观察真实会话。因此下方「已验证」只覆盖 workspace 内可完成的证据（测试套件、typecheck、build、CI 工作流契约）；「待用户运行」如实列出真实环境步骤与预期，不夸大已验证范围。验证数据采集于分支 `docs/align-docs-triplet`（base `origin/main` @ `c07827e`），vitest 3.2.7。
 
+> **修订（2026-12-29）**：模型来源新增 `modelMode`（默认 `auxiliary` = 官方 DSH 辅助模型，`custom` = 显式 provider/model）。下方「真实环境待验证步骤」已按新行为同步；「已验证」测试矩阵为历史基线记录（16 个文件 / 319 个用例），最新结果以本地 `pnpm test`（30 个文件 / 809 个用例）与 CI 输出为准。
+
 ## 已验证（workspace 内证据）
 
 ### 1. 测试矩阵（16 个文件 / 319 个用例，全部通过）
@@ -60,22 +62,22 @@ dsh --profile web                  # 重启 dsh 会话使宿主半与客户端�
 ### 2. web 组合包配置卡片验证
 
 1. 打开 web 侧边栏 → **「插件」**页 → 打开 **dsh-advisor** 组合包页面，确认 **Advisor 卡片**出现在该包描述与其插件行之间的配置区（平铺表单，页面标题/描述来自 locale 元数据）。
-2. **首次打开（无 `advisor` 配置）**：卡片直接平铺渲染表单——provider / model 选择框（**只列出已配置的 provider** 及其模型）、`systemPrompt` 文本框（placeholder 即内置评审 prompt，下方 hint 提示空 = 默认）与 `immuneTurns` / `maxDeltaMessages` 并排数字输入；无 enabled 开关（已移除——插件行开关即总开关）。
-3. provider/model 缺失时 Save 禁用并显示行内必填文案；选择 provider/model 后 Save 启用。
-4. 保存 → **预期**：保存成功（经 `/api/advisor/set` → `settings.update('advisor', …)` → config editor → Loader）；该 profile 补丁层（`~/.dsh/profiles/<profile>/cordis.patch.yml`）的 `advisor` 行 `config` 更新为所选 provider/model；重进页面显示已保存值。
+2. **首次打开（无 `advisor` 配置）**：卡片直接平铺渲染表单——**模型来源**默认为**官方辅助模型**（provider / model / 思考权重选择框隐藏；提示指向 **Settings → Models → Auxiliary model**），`systemPrompt` 文本框（placeholder 即内置评审 prompt，下方 hint 提示空 = 默认）与 `immuneTurns` / `maxDeltaMessages` 并排数字输入；无 enabled 开关（已移除——插件行开关即总开关）。切到**自定义模型**后才出现 provider / model 选择框（**只列出已配置的 provider** 及其模型）与思考权重选择。
+3. 自定义模型下 provider/model 缺失时 Save 禁用并显示行内必填文案；选择 provider/model 后 Save 启用。官方辅助模型模式下无需 pair 即可 Save；同时在设置卡片下方确认官方辅助模型任务（Advisor review / 顾问审阅）控件出现。
+4. 保存 → **预期**：保存成功（经 `/api/advisor/set` → `settings.update('advisor', …)` → config editor → Loader）；该 profile 补丁层（`~/.dsh/profiles/<profile>/cordis.patch.yml`）的 `advisor` 行 `config` 更新为所选 `modelMode` / provider / model；重进页面显示已保存值。
 5. 降级路径抽查：网关不可达时卡片平铺显示 config-channel 提示且不提供 Save；settings provider 只读时显示只读提示并禁用写入；`advisor.get` 失败时显示可重试的加载失败提示。
-6. **S4 门禁**：provider/model 为空时保存被阻止（卡片侧文案）；手工在 YAML 写缺 pair 的配置后重进页面，卡片显示门禁后的值，且宿主侧绝不发起模型调用（日志无 advisor 模型调用）。
+6. **S4 门禁（仅自定义模型模式）**：自定义模型下 provider/model 为空时保存被阻止（卡片侧文案）；手工在 YAML 写 `modelMode: custom` 且缺 pair 的配置后重进页面，卡片显示门禁后的值，且宿主侧绝不发起模型调用（日志无 advisor 模型调用）。官方辅助模型模式下不需要 pair，调用时由官方辅助模型服务解析路由。
 
 ### 3. `/advisor` 指令验证（真实会话内）
 
-1. 在任意会话输入 `/advisor status` → **预期**：输出 `Advisor: enabled/disabled`、门禁原因（如适用）、`Model: <provider>/<model>`、`Runtime: <running|paused|quota_exhausted|halted|disabled> (N pending)`、`Last activity: <ISO|never>`。
+1. 在任意会话输入 `/advisor status` → **预期**：输出 `Advisor: enabled/disabled`、门禁原因（如适用）、`Model:` 行（默认辅助模型模式为 `Model: official auxiliary model (global default)`，首次解析路由后追加 ` — resolved <provider>/<model>`；自定义模式为 `Model: <provider>/<model> (global default|session override)`）、`Runtime: <running|paused|quota_exhausted|halted|disabled> (N pending)`、`Last activity: <ISO|never>`；辅助模型模式在首次审阅调用解析前显示 `Effort: pending — resolved on the first review call`。
 2. `/advisor on` / `/advisor off` / 裸 `/advisor`（toggle）→ **预期**：翻转会话级状态、回复带 S4 caveat（当门禁阻挡）；持久化配置**不变**（profile 补丁层的 advisor 行 config 无改动——指令是临时 override，不写持久化配置）。
 3. 未知子命令（如 `/advisor foo`）→ usage 文本。
 4. 恢复路径：制造 quota/rate-limit 暂停（`quota_exhausted`）后 `/advisor on` 原地恢复；制造永久性模型错误（`halted`）后 `/advisor on` 为该会话全新重建 —— 两者都无需重启宿主。
 
 ### 4. 运行时行为验证（真实模型调用）
 
-1. 配置 provider/model，发起一次会话并完成若干 stepped 主 turn。
+1. 默认（无需 `modelMode` 或 `modelMode: auxiliary`，即沿用官方辅助模型）或配置 `modelMode: custom` + provider/model，发起一次会话并完成若干 stepped 主 turn。
 2. **预期**：每个可评审 turn/end 之后日志出现一次 advisor 模型调用（`ctx.llm.stream`，调用选项**不携带** `maxTokens`——2026-10-18 裁决移除模型侧预算；输出由 `noteMaxChars`（默认 768 码点）在抽取侧封顶，延迟由 60s 调用 deadline 约束）；抽取出的 note 以 `[advisor:{severity}] <note>` 出现在会话流（nit → 非唤醒注入；concern/blocker → steer 唤醒）；advisor 自己的消息不进入后续 advisor delta（自审排除）。
 3. **immuneTurns 冷却**：连续产生 concern/blocker 时，前一条实际 steer 后接下来的 `immuneTurns` 个主 turn 内，打断性 note 降级为 inject。
 4. **failure policy 抽查**：配置不可用的模型（如不存在/无效凭据）→ 日志出现 transient drop（或 permanent halt）；halted 后该会话 advisor 停止，`/advisor on` 重建。

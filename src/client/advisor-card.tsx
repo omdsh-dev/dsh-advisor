@@ -196,13 +196,14 @@ export function AdvisorCard(props: AdvisorCardProps): ReactNode {
     return null
   }
   const { draft, providers, writable, applyState } = state
+  const custom = draft.modelMode === 'custom'
   const providerEmpty = draft.provider === undefined
   const modelEmpty = draft.model === undefined
   // KD-S4: a missing provider/model blocks Save and shows the hints. The
   // gate is UNCONDITIONAL now — the config-level `enabled` switch that used
   // to make it conditional is gone (the row toggle is the switch), so the
   // form can only save a complete pair.
-  const gateFailed = providerEmpty || modelEmpty
+  const gateFailed = custom && (providerEmpty || modelEmpty)
   const saving = applyState.kind === 'saving'
   // Refresh-hold fields are read-only: the snapshot under them is mid-refresh
   // (same rationale as the W-1 read-only disable).
@@ -224,7 +225,7 @@ export function AdvisorCard(props: AdvisorCardProps): ReactNode {
   // renders the declared efforts, 'unavailable' degrades to the auto option
   // + hint, 'loading'/no key renders the auto option alone (the fetch the
   // model select triggered is still in flight).
-  const reasoningKey = draft.provider !== undefined && draft.model !== undefined
+  const reasoningKey = custom && draft.provider !== undefined && draft.model !== undefined
     ? `${draft.provider}\u0000${draft.model}`
     : undefined
   const reasoningState = reasoningKey === undefined ? undefined : state.modelReasoningState[reasoningKey]
@@ -274,6 +275,25 @@ export function AdvisorCard(props: AdvisorCardProps): ReactNode {
       {!writable ? <p className={styles['readOnly']} role="status">{t('readOnly')}</p> : null}
       {applyState.kind === 'saved' ? <p className={styles['savedNotice']} role="status">{t('saved')}</p> : null}
       <div className={styles['form']}>
+        <div className={styles['field']}>
+          <label htmlFor="advisor-model-mode" className={styles['fieldLabel']}>{t('modelSource')}</label>
+          <select
+            id="advisor-model-mode"
+            aria-label={t('modelSource')}
+            className={`${styles['input']} ${styles['selectInput']}`}
+            value={draft.modelMode}
+            disabled={busy}
+            onChange={(event) => {
+              controller.setModelMode(event.target.value === 'custom' ? 'custom' : 'auxiliary')
+            }}
+          >
+            <option value="auxiliary">{t('modelSourceAuxiliary')}</option>
+            <option value="custom">{t('modelSourceCustom')}</option>
+          </select>
+          <p className={styles['hint']}>{t('modelSourceHint')}</p>
+        </div>
+        {custom ? (
+          <>
         <div className={styles['field']}>
           <label htmlFor="advisor-provider" className={styles['fieldLabel']}>{t('provider')}</label>
           <select
@@ -352,6 +372,8 @@ export function AdvisorCard(props: AdvisorCardProps): ReactNode {
             {effortStale ? <p className={styles['hint']}>{t('reasoningEffortStale')}</p> : null}
           </div>
         </div>
+          </>
+        ) : null}
         <div className={styles['field']}>
           <label htmlFor="advisor-system-prompt" className={styles['fieldLabel']}>{t('systemPrompt')}</label>
           <textarea

@@ -73,6 +73,7 @@ function entryConfig(overrides: Partial<AdvisorConfig> = {}): AdvisorConfig {
  * absent; `enabled` removed from the schema — the row toggle is the switch).
  */
 const TUI_FIELD_KEYS: readonly (keyof AdvisorConfig)[] = [
+  'modelMode',
   'provider',
   'model',
   'immuneTurns',
@@ -208,11 +209,11 @@ describe('section fields — §5.1 keys, display order, zh/en copy (AC-1)', () =
     return sections.sections[0]!
   }
 
-  it('declares the seven fields with the expected kinds in display order', () => {
+  it('declares the eight fields with the expected kinds in display order', () => {
     const fields = registeredSection().fields
 
     expect(fields.map((field) => field.path)).toEqual(TUI_FIELD_KEYS.map((key) => [key]))
-    expect(fields.map((field) => field.kind)).toEqual(['text', 'text', 'number', 'number', 'boolean', 'boolean', 'text'])
+    expect(fields.map((field) => field.kind)).toEqual(['select', 'text', 'text', 'number', 'number', 'boolean', 'boolean', 'text'])
   })
 
   it('every field carries a non-empty path, label, and zh/en hint + hintDescriptions; systemPrompt is absent', () => {

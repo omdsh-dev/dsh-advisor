@@ -23,7 +23,7 @@
  */
 
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { AdvisorLlm, AdvisorRuntimeLogger } from './advisor-runtime.js'
@@ -81,6 +81,11 @@ export interface NextPromptManagerOptions {
   readonly resolve: (sessionId: string) => ResolvedAdvisorConfig
   /** The llm service (`ctx.llm`), re-read per call; injectable for tests. */
   readonly llm: () => AdvisorLlm
+  /** Official auxiliary-model route resolver for `modelMode: 'auxiliary'` predictions. */
+  readonly resolveAuxiliary?: (
+    sessionId: string,
+    signal?: AbortSignal,
+  ) => Promise<{ provider: string; model: string; reasoningEffort?: string }>
   /** Logger seam (`ctx.logger('advisor')` satisfies it). */
   readonly logger: AdvisorRuntimeLogger
   /** Test seam: prediction call deadline. Default {@link NEXT_PROMPT_CALL_TIMEOUT_MS}. */
@@ -338,6 +343,7 @@ export class NextPromptManager {
       })
       return {
         enabled: false,
+        modelMode: 'custom',
         systemPrompt: '',
         immuneTurns: 0,
         maxDeltaMessages: 60,
@@ -389,7 +395,7 @@ export class NextPromptManager {
     context: string,
   ): Promise<void> {
     let text: string | undefined
-    let pair: { readonly provider: string; readonly model: string } | undefined
+    let routeKey: string | undefined
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       if (!this.isCurrent(sessionId, stateId, generation)) return // superseded
       // Per-attempt gate re-read (I-000030): the first attempt's timing is
@@ -398,20 +404,19 @@ export class NextPromptManager {
       // (resolveConfig).
       const config = this.resolveConfig(sessionId)
       if (!config.enabled || !config.nextPrompt) return // gate closed mid-chain
-      // `enabled` guarantees the pair (S4 gate) — the same non-null reads the
-      // runtime construction in `index.ts` performs behind the same gate.
-      const attemptPair = { provider: config.provider!, model: config.model! }
-      if (pair !== undefined
-        && (pair.provider !== attemptPair.provider || pair.model !== attemptPair.model)) {
-        return // the pair changed mid-chain — do not re-route this prediction
+      const attemptKey = config.modelMode === 'auxiliary'
+        ? 'auxiliary'
+        : `custom:${config.provider ?? ''}/${config.model ?? ''}`
+      if (routeKey !== undefined && routeKey !== attemptKey) {
+        return // the model route source changed mid-chain — do not re-route this prediction
       }
-      pair = attemptPair
+      routeKey = attemptKey
       // ONE bound snapshot per attempt (GitHub issue #155): the same value
       // feeds the prompt budget and the shaping step, so a settings edit that
       // lands mid-call cannot mix two different bounds inside one attempt;
       // the next attempt reads the then-live value.
       const attemptMaxChars = config.nextPromptMaxChars
-      const raw = await this.callOnce(context, attemptPair.provider, attemptPair.model, sessionId, attemptMaxChars)
+      const raw = await this.callOnce(context, config, sessionId, attemptMaxChars)
       text = raw === undefined ? undefined : shapeNextPrompt(raw, attemptMaxChars)
       if (text !== undefined) break
     }
@@ -435,8 +440,7 @@ export class NextPromptManager {
    */
   private async callOnce(
     context: string,
-    provider: string,
-    model: string,
+    config: ResolvedAdvisorConfig,
     sessionId: string,
     maxChars: number,
   ): Promise<string | undefined> {
@@ -444,7 +448,20 @@ export class NextPromptManager {
     using deadlineHandle = deadline(undefined, this.callTimeoutMs, NEXT_PROMPT_CALL_TIMEOUT)
     const signal = deadlineHandle.signal
     try {
-      const stream = this.options.llm().stream(this.buildOptions(context, provider, model, signal, sessionId, maxChars))
+      let provider = config.provider
+      let model = config.model
+      let reasoningEffort: ReasoningEffortId | undefined
+      if (config.modelMode === 'auxiliary') {
+        if (this.options.resolveAuxiliary === undefined) return undefined
+        const resolved = await this.options.resolveAuxiliary(sessionId, signal)
+        provider = resolved.provider
+        model = resolved.model
+        reasoningEffort = resolved.reasoningEffort as ReasoningEffortId | undefined
+      }
+      if (provider === undefined || model === undefined) return undefined
+      const stream = this.options.llm().stream(
+        this.buildOptions(context, provider, model, signal, sessionId, maxChars, reasoningEffort),
+      )
       const iterator = stream[Symbol.asyncIterator]()
       for (;;) {
         const next = await raceIteratorNext(iterator, signal)
@@ -471,6 +488,7 @@ export class NextPromptManager {
     signal: AbortSignal,
     sessionId: string,
     maxChars: number,
+    reasoningEffort?: ReasoningEffortId,
   ): GenerateOptions {
     return {
       provider,
@@ -488,6 +506,7 @@ export class NextPromptManager {
       // refuse a request without it.
       sessionId: sessionId as SessionId,
       signal,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       // An ordinary conversation request — `purpose` stays unset, like the
       // review call (KD-5).
     }

@@ -99,11 +99,12 @@ describe('schema defaults (cordis Loader path, spec §5.1)', () => {
 
 describe('explicit model gate (S4 / spec §5.2)', () => {
   it('resolves to disabled-with-reason by default (no provider/model)', () => {
-    // No config-level switch since 2026-09-26: the gate keys purely on the
-    // pair, so the defaulted config is disabled-with-reason, not silently off.
+    // 2026-12-29: with neither modelMode nor a stored pair, the advisor follows
+    // the official auxiliary model — the new default is enabled.
     const resolved = resolveAdvisorConfig({})
-    expect(resolved.enabled).toBe(false)
-    expect(resolved.disabledReason).toBeTruthy()
+    expect(resolved.enabled).toBe(true)
+    expect(resolved.modelMode).toBe('auxiliary')
+    expect(resolved.disabledReason).toBeUndefined()
     expect(resolved.systemPrompt).toBe('')
     expect(resolved.immuneTurns).toBe(3)
     expect(resolved.maxDeltaMessages).toBe(60)
@@ -137,7 +138,8 @@ describe('explicit model gate (S4 / spec §5.2)', () => {
 
   it('treats null provider/model as missing (normalized before the gate)', () => {
     expect(resolveAdvisorConfig({ provider: null, model: 'm' }).enabled).toBe(false)
-    expect(resolveAdvisorConfig({ provider: null, model: null }).enabled).toBe(false)
+    // Both null → no stored pair intent at all → the auxiliary default.
+    expect(resolveAdvisorConfig({ provider: null, model: null }).enabled).toBe(true)
     const resolved = resolveAdvisorConfig({ provider: null, model: 'm' })
     expect(resolved.disabledReason).toBeTruthy()
   })
@@ -168,6 +170,7 @@ describe('explicit model gate (S4 / spec §5.2)', () => {
       proseFallback: true,
     })).toEqual({
       enabled: true,
+      modelMode: 'custom',
       provider: 'p',
       model: 'm',
       systemPrompt: 'custom',
@@ -190,7 +193,7 @@ describe('defaultEnabled — persisted session default (GitHub issue #124)', () 
     expect(enabled.enabled).toBe(true)
     expect(enabled.defaultEnabled).toBe(true)
     // Disabled-with-reason arm (pair gate) — the boolean is still present.
-    const gated = resolveAdvisorConfig({})
+    const gated = resolveAdvisorConfig({ provider: 'p' })
     expect(gated.enabled).toBe(false)
     expect(gated.disabledReason).toBeTruthy()
     expect(gated.defaultEnabled).toBe(true)
@@ -201,7 +204,7 @@ describe('defaultEnabled — persisted session default (GitHub issue #124)', () 
     const enabled = resolveAdvisorConfig({ provider: 'p', model: 'm', defaultEnabled: false })
     expect(enabled.enabled).toBe(true) // defaultEnabled does not close the pair gate
     expect(enabled.defaultEnabled).toBe(false)
-    const gated = resolveAdvisorConfig({ defaultEnabled: false })
+    const gated = resolveAdvisorConfig({ provider: 'p', defaultEnabled: false })
     expect(gated.enabled).toBe(false)
     expect(gated.defaultEnabled).toBe(false)
   })
@@ -235,12 +238,14 @@ describe('strict schema — unknown keys rejected (spec §5.2)', () => {
     expect(withPair.enabled).toBe(true)
     expect(withPair.provider).toBe('p')
     expect(withPair.disabledReason).toBeUndefined()
-    // Any legacy value on a pairless config still resolves through the pair
-    // gate — the dead switch cannot turn the advisor on or off.
+    // A legacy value is ignored: a truly pairless config now takes the new
+    // auxiliary default regardless of the dead switch, while a custom-intent
+    // partial pair still trips the custom gate.
     for (const legacyValue of [true, false]) {
       const resolved = resolveAdvisorConfig({ enabled: legacyValue })
-      expect(resolved.enabled).toBe(false)
-      expect(resolved.disabledReason).toMatch(/provider and model are missing/)
+      expect(resolved.enabled).toBe(true)
+      expect(resolved.modelMode).toBe('auxiliary')
+      expect(resolveAdvisorConfig({ enabled: legacyValue, provider: 'p' }).enabled).toBe(false)
     }
     // The legacy key is stripped from the snapshot: `source()` and every
     // downstream consumer (and any snapshot-derived write) never carry it.
@@ -496,5 +501,45 @@ describe('text bounds — configurable truncation limits (GitHub issue #155)', (
       .toThrow(/unknown config key "noteMaxChar"/)
     expect(() => resolveAdvisorConfig({ provider: 'p', model: 'm', nextPromptMaxChars: '120' as never }))
       .toThrow()
+  })
+})
+
+describe('modelMode — official auxiliary model vs custom (2026-12-29)', () => {
+  it('defaults an empty config to auxiliary and keeps a stored pair custom', () => {
+    const empty = resolveAdvisorConfig({})
+    expect(empty.modelMode).toBe('auxiliary')
+    expect(empty.enabled).toBe(true)
+    expect(empty.disabledReason).toBeUndefined()
+
+    const stored = resolveAdvisorConfig({ provider: 'p', model: 'm' })
+    expect(stored.modelMode).toBe('custom')
+    expect(stored.enabled).toBe(true)
+
+    const cleared = resolveAdvisorConfig({ provider: '', model: '' })
+    expect(cleared.modelMode).toBe('custom')
+    expect(cleared.enabled).toBe(false)
+  })
+
+  it('honours explicit auxiliary even with a stored pair, and round-trips through the Loader schema', () => {
+    const resolved = resolveAdvisorConfig({ modelMode: 'auxiliary', provider: 'p', model: 'm' })
+    expect(resolved.modelMode).toBe('auxiliary')
+    expect(resolved.enabled).toBe(true)
+    // The stored pair stays available for a later switch back to custom.
+    expect(resolved.provider).toBe('p')
+    expect(resolved.model).toBe('m')
+    expect(unwrapAdvisorConfig(Config({ modelMode: 'auxiliary', provider: 'p', model: 'm' })).modelMode).toBe('auxiliary')
+  })
+
+  it('requires the pair only in custom mode', () => {
+    const custom = resolveAdvisorConfig({ modelMode: 'custom' })
+    expect(custom.enabled).toBe(false)
+    expect(custom.disabledReason).toMatch(/provider and model are missing/)
+    expect(resolveAdvisorConfig({ modelMode: 'custom', provider: 'p' }).disabledReason).toMatch(/model is missing/)
+    expect(resolveAdvisorConfig({ modelMode: 'custom', provider: 'p', model: 'm' }).enabled).toBe(true)
+  })
+
+  it('rejects an invalid modelMode', () => {
+    expect(() => resolveAdvisorConfig({ modelMode: 'primary' })).toThrow()
+    expect(() => Config({ modelMode: 'automatic' as never })).toThrow()
   })
 })

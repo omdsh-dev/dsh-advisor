@@ -442,7 +442,7 @@ describe('session model override — explicit gate applies AFTER session resolut
     const { ctx, adapter, handler, agents } = await composeOverrideHarness(
       // Globally WITHOUT a pair: gate-blocked (no model call anywhere — no
       // config-level switch since 2026-09-26, the gate keys on the pair).
-      {},
+      { modelMode: 'custom' },
       [textReply('unblocked')],
     )
     publishAgent(ctx, agents, 's1')
@@ -465,7 +465,7 @@ describe('session model override — explicit gate applies AFTER session resolut
 
   it('resetting a pin that closes the gate aborts the old runtime (GitHub issue #124 must-fix)', async () => {
     const { ctx, adapter, entry, handler, agents } = await composeOverrideHarness(
-      {}, // pairless global: the session pin is what satisfies the gate
+      { modelMode: 'custom' }, // pairless custom global: the session pin is what satisfies the gate
       [textReply('pinned'), textReply('after repair')],
     )
     const { inject } = publishAgent(ctx, agents, 's1')
@@ -1027,6 +1027,8 @@ describe('session model override — reasoning effort pin (GitHub issue #142)', 
         enabled: true,
         lifetime: 'live-session',
         modelOverride: { provider: 'other', model: 'other-model' },
+        modelOverrideMode: 'custom',
+        modelMode: 'custom',
         modelSource: 'session',
         effectiveModel: { provider: 'other', model: 'other-model' },
         reasoningEffortOverride: 'high',
@@ -1164,5 +1166,68 @@ describe('session model override — global effort edits (GitHub issue #142 · A
       .toContain('Effort: high (global default)')
     expect(textOf(await invokeAdvisor(handler, ' status', sessionB.session)))
       .toContain('Effort: off (session override)')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 7. Official auxiliary model source (2026-12-29)
+// ---------------------------------------------------------------------------
+
+describe('official auxiliary model source', () => {
+  /** Bind a request-header carrying the conversation's primary route. */
+  function bindPrimary(agents: Map<string, Agent>, sessionId = 's1'): void {
+    const agent = agents.get(sessionId) as unknown as { session: unknown }
+    agent.session = {
+      id: sessionId,
+      seq: 0,
+      requestHeader: () => ({ config: { provider: 'stub', model: 'stub-model' } }),
+    }
+  }
+
+  it('defaults to the official auxiliary model and falls back to the session primary route', async () => {
+    const { ctx, adapter, handler, agents } = await composeOverrideHarness(
+      { nextPrompt: false },
+      [textReply('aux note')],
+    )
+    publishAgent(ctx, agents, 's1')
+    bindPrimary(agents)
+    const { session, log } = makeSession('s1')
+
+    const before = textOf(await invokeAdvisor(handler, ' status', session))
+    expect(before).toContain('Model: official auxiliary model (global default)')
+    expect(before).toContain('Effort: pending — resolved on the first review call')
+
+    feed(ctx, session, log, simpleTurn(1, 'u1', 'a1'))
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1))
+    expect(adapter.requests[0]).toMatchObject({ provider: 'stub', model: 'stub-model' })
+
+    const status = textOf(await invokeAdvisor(handler, ' status', session))
+    expect(status).toContain('Model: official auxiliary model (global default) — resolved stub/stub-model')
+    expect(textOf(await invokeAdvisor(handler, ' config', session))).toContain('modelMode: auxiliary')
+  })
+
+  it('session override switches to the official auxiliary model and reset returns to the global custom pair', async () => {
+    const { ctx, adapter, handler, agents } = await composeOverrideHarness(
+      { modelMode: 'custom', provider: 'other', model: 'other-model', nextPrompt: false },
+      [textReply('aux note'), textReply('custom note')],
+    )
+    publishAgent(ctx, agents, 's1')
+    bindPrimary(agents)
+    const { session, log } = makeSession('s1')
+
+    const set = textOf(await invokeAdvisor(handler, ' model auxiliary', session))
+    expect(set).toContain('Session model set to the official auxiliary model')
+    const model = textOf(await invokeAdvisor(handler, ' model', session))
+    expect(model).toContain('Model: official auxiliary model')
+    expect(model).toContain('Source: session override')
+
+    feed(ctx, session, log, simpleTurn(1, 'u1', 'a1'))
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(1))
+    expect(adapter.requests[0]).toMatchObject({ provider: 'stub', model: 'stub-model' })
+
+    await invokeAdvisor(handler, ' model reset', session)
+    feed(ctx, session, log, simpleTurn(2, 'u2', 'a2'))
+    await vi.waitFor(() => expect(adapter.requests).toHaveLength(2))
+    expect(adapter.requests[1]).toMatchObject({ provider: 'other', model: 'other-model' })
   })
 })
