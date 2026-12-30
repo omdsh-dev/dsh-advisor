@@ -2,6 +2,10 @@
 
 All notable changes to dsh-advisor are documented here. Generated from git log by the release-prep workflow.
 
+## [0.10.0] - 2026-12-30
+
+- e12fe31 Merge pull request #189 from omdsh-dev/feat/auxiliary-model-source
+
 ## [0.9.0] - 2026-12-27
 
 - 8313db2 Merge pull request #187 from omdsh-dev/chore/dsh-0.4.0-rc.1
